@@ -1,0 +1,30 @@
+{
+	"name": "DeviceDecode",
+	"short_name": "DeviceDecode",
+	"description": "Mobile specs, news, comparisons, and reviews.",
+	"start_url": "/",
+	"scope": "/",
+	"display": "standalone",
+	"orientation": "portrait",
+	"theme_color": "#2563eb",
+	"background_color": "#ffffff",
+	"categories": ["news", "technology", "utilities"],
+	"icons": [
+		{
+			"src": "/android-chrome-192x192.png",
+			"sizes": "192x192",
+			"type": "image/png"
+		},
+		{
+			"src": "/android-chrome-512x512.png",
+			"sizes": "512x512",
+			"type": "image/png"
+		},
+		{
+			"src": "/android-chrome-512x512.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "maskable"
+		}
+	]
+}

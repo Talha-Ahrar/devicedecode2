@@ -1,0 +1,21 @@
+# See https://www.robotstxt.org/robotstxt.html for documentation on how to use the robots.txt file
+
+# Allow all crawlers full access to the site by default
+User-agent: *
+Disallow:
+
+# Disallow crawling of API routes
+Disallow: /api/
+
+# Disallow crawling of user-specific API routes
+Disallow: /api/userapi/
+
+# Disallow crawling of Next.js internal files
+Disallow: /_next/
+
+# Disallow crawling of admin and user login pages
+Disallow: /admin/
+Disallow: /userlogin/
+
+# Allow crawlers to access the sitemap
+Sitemap: https://www.devicedecode.com/sitemap.xml

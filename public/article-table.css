@@ -1,0 +1,73 @@
+/*
+Add this file to your global CSS bundle, or copy these rules into app/globals.css.
+Wrap published article HTML in an element with class="article-content".
+*/
+
+.article-content {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.article-content .ql-table-wrapper {
+  width: 100%;
+  margin: 1.5rem 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.article-content table,
+table.article-table {
+  width: 100% !important;
+  min-width: 520px;
+  margin: 1.5rem 0;
+  border: 1px solid #d1d5db;
+  border-collapse: collapse;
+  background: #ffffff;
+  table-layout: auto;
+}
+
+.article-content th,
+.article-content td,
+table.article-table th,
+table.article-table td {
+  min-width: 90px;
+  border: 1px solid #d1d5db;
+  padding: 10px 12px;
+  color: #111827;
+  text-align: left;
+  vertical-align: top;
+  word-break: break-word;
+}
+
+.article-content th,
+table.article-table th {
+  background: #f3f4f6;
+  font-weight: 700;
+}
+
+.article-content tr:nth-child(even) td,
+table.article-table tr:nth-child(even) td {
+  background: #f9fafb;
+}
+
+.article-content td p,
+.article-content th p,
+table.article-table td p,
+table.article-table th p {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .article-content table,
+  table.article-table {
+    min-width: 480px;
+  }
+
+  .article-content th,
+  .article-content td,
+  table.article-table th,
+  table.article-table td {
+    padding: 8px;
+    font-size: 14px;
+  }
+}

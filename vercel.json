@@ -1,0 +1,96 @@
+{
+  "version": 2,
+  "regions": ["arn1"],
+  "fluid": true,
+  "functions": {
+    "app/**/*": { "maxDuration": 15 }
+  },
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        },
+        {
+          "key": "X-XSS-Protection",
+          "value": "1; mode=block"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'unsafe-hashes' *.googleapis.com *.gstatic.com *.googletagmanager.com *.googlesyndication.com googlesyndication.com pagead2.googlesyndication.com securepubads.g.doubleclick.net *.googleadservices.com googleadservices.com *.doubleclick.net *.google.com accounts.google.com fundingchoicesmessages.google.com cdn.tiny.cloud *.clarity.ms www.clarity.ms *.vercel-analytics.com *.adtrafficquality.google ep1.adtrafficquality.google ep2.adtrafficquality.google; script-src-elem 'self' 'unsafe-inline' 'unsafe-hashes' *.googleapis.com *.gstatic.com *.googletagmanager.com *.googlesyndication.com googlesyndication.com pagead2.googlesyndication.com securepubads.g.doubleclick.net *.googleadservices.com googleadservices.com *.doubleclick.net *.google.com accounts.google.com fundingchoicesmessages.google.com cdn.tiny.cloud *.clarity.ms www.clarity.ms *.vercel-analytics.com; style-src 'self' 'unsafe-inline' *.googleapis.com *.gstatic.com cdn.tiny.cloud; img-src 'self' data: blob: *.googleapis.com *.gstatic.com lh3.googleusercontent.com api.dicebear.com cdn.tiny.cloud sp.tinymce.com *.googlesyndication.com googlesyndication.com *.google.com *.googleusercontent.com *.doubleclick.net pagead2.googlesyndication.com googleads.g.doubleclick.net securepubads.g.doubleclick.net fundingchoicesmessages.google.com https://*; font-src 'self' data: *.gstatic.com *.googleapis.com; connect-src 'self' *.googletagmanager.com *.google-analytics.com region1.google-analytics.com *.vercel.app *.clarity.ms d.clarity.ms wss://*.clarity.ms *.vercel-analytics.com vitals.vercel-analytics.com *.googlesyndication.com googlesyndication.com *.doubleclick.net securepubads.g.doubleclick.net *.google.com pagead2.googlesyndication.com googleads.g.doubleclick.net adtrafficquality.google *.adtrafficquality.google fundingchoicesmessages.google.com; frame-src 'self' accounts.google.com *.googlesyndication.com googlesyndication.com *.google.com *.doubleclick.net googleads.g.doubleclick.net tpc.googlesyndication.com securepubads.g.doubleclick.net fundingchoicesmessages.google.com; worker-src 'self' blob:"
+        }
+      ]
+    },
+    {
+      "source": "/static/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/_next/static/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/(.*).jpg",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/(.*).png",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "devicedecode.com"
+        }
+      ],
+      "destination": "https://www.devicedecode.com/$1",
+      "permanent": true
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/robots.txt",
+      "destination": "/robots.txt"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/sitemap.xml"
+    }
+  ]
+}

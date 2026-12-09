@@ -1,0 +1,592 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer utilities {
+  @keyframes scroll {
+    0% {
+      transform: translateX(0);
+    }
+    100% {
+      transform: translateX(-50%);
+    }
+  }
+
+  .animate-scroll {
+    animation: scroll 20s linear infinite;
+  }
+
+  .custom-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
+  }
+  
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 4px;
+  }
+  
+  .custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background-color: rgba(255, 255, 255, 0.3);
+    border-radius: 2px;
+  }
+}
+
+
+
+
+
+
+
+
+
+
+@keyframes loading-bar {
+  0% { width: 0; }
+  50% { width: 70%; }
+  100% { width: 100%; }
+}
+
+.animate-loading-bar {
+  animation: loading-bar 1s ease-in-out infinite;
+}
+
+
+
+
+
+
+
+
+
+
+.wrapper-class {
+  padding: 1rem;
+  border: 1px solid #ccc;
+}
+
+.editor-class {
+  background-color: #fff;
+  padding: 1rem;
+  border: 1px solid #ccc;
+}
+
+.toolbar-class {
+  border: 1px solid #ccc;
+}
+
+.rdw-option-wrapper {
+  border: 1px solid #F1F1F1;
+  padding: 5px;
+  min-width: 25px;
+  height: 20px;
+  border-radius: 2px;
+  margin: 0 4px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+  background: white;
+  text-transform: capitalize;
+}
+
+.rdw-dropdown-wrapper {
+  height: 30px;
+  background: white;
+  cursor: pointer;
+  border: 1px solid #F1F1F1;
+  border-radius: 2px;
+  margin: 0 4px;
+  text-transform: capitalize;
+  background: white;
+}
+
+.rdw-dropdown-optionwrapper {
+  box-shadow: rgba(0,0,0,0.1) 0 0 5px 0;
+  border: 1px solid #F1F1F1;
+  width: 100%;
+  background: white;
+  border-radius: 2px;
+  margin-top: 5px;
+  z-index: 100;
+}
+
+
+.editor-container {
+  @apply bg-white rounded-lg border border-gray-200;
+}
+
+.editor-inner {
+  @apply p-4;
+}
+
+.editor-input {
+  @apply min-h-[200px] outline-none;
+}
+
+.editor-placeholder {
+  @apply text-gray-400 absolute top-4 left-4 pointer-events-none;
+}
+
+.toolbar {
+  @apply flex flex-wrap items-center gap-2 p-2 border-b border-gray-200;
+}
+
+/* Editor Content Styles */
+.editor-input h1 {
+  @apply text-4xl font-bold mb-4;
+}
+
+.editor-input h2 {
+  @apply text-3xl font-bold mb-3;
+}
+
+.editor-input h3 {
+  @apply text-2xl font-bold mb-2;
+}
+
+.editor-input h4 {
+  @apply text-xl font-bold mb-2;
+}
+
+.editor-input h5 {
+  @apply text-lg font-bold mb-2;
+}
+
+.editor-input h6 {
+  @apply text-base font-bold mb-2;
+}
+
+.editor-input p {
+  @apply mb-4;
+}
+
+.editor-input ul {
+  @apply list-disc ml-6 mb-4;
+}
+
+.editor-input ol {
+  @apply list-decimal ml-6 mb-4;
+}
+
+.editor-input blockquote {
+  @apply border-l-4 border-gray-200 pl-4 italic my-4;
+}
+
+.editor-input a {
+  @apply text-blue-600 hover:underline;
+}
+
+
+
+
+
+
+
+
+
+/* News Ticker Animation - High Speed Version */
+:root {
+  --ticker-duration: 15s; /* Reduced base duration for faster movement */
+}
+
+@keyframes news-ticker-slide {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.news-ticker-scroll {
+  display: flex;
+  animation: news-ticker-slide var(--ticker-duration) linear infinite;
+  will-change: transform; /* Optimize for animation performance */
+  transform: translateZ(0); /* Force GPU acceleration */
+}
+
+.news-ticker-scroll:hover {
+  animation-play-state: paused;
+}
+
+/* Even faster for mobile devices */
+@media (max-width: 768px) {
+  .news-ticker-scroll {
+    animation-duration: calc(var(--ticker-duration) * 0.6); /* Speed up significantly for mobile */
+  }
+}
+
+/* Ensure items have appropriate spacing */
+.news-ticker-content {
+  display: flex;
+  flex-shrink: 0; /* Prevent content from shrinking */
+}
+
+/* Reduced motion preference still honored but faster than before */
+@media (prefers-reduced-motion: reduce) {
+  .news-ticker-scroll {
+    animation-duration: calc(var(--ticker-duration) * 1.5); /* Still slowed down but faster than previous */
+  }
+}
+
+
+
+
+
+
+
+
+/* Add this to your global CSS file (e.g., globals.css) */
+
+/* Base article content styles */
+.article-content {
+  color: #333;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+  line-height: 1.8;
+}
+
+/* Improve paragraph spacing */
+.article-content p {
+  margin-bottom: 1.5em;
+  line-height: 1.8;
+}
+
+/* Make images responsive and centered */
+.article-content img {
+  max-width: 100%;
+  height: auto;
+  margin: 2em auto;
+  display: block;
+  border-radius: 0.5rem;
+}
+
+/* Improve headings */
+.article-content h1 {
+  font-size: 1.875rem;
+  line-height: 2.25rem;
+  font-weight: 700;
+  margin-top: 2.5em;
+  margin-bottom: 0.75em;
+  color: #1a202c;
+}
+
+.article-content h2 {
+  font-size: 1.5rem;
+  line-height: 2rem;
+  font-weight: 700;
+  margin-top: 2em;
+  margin-bottom: 0.75em;
+  color: #1a202c;
+}
+
+.article-content h3 {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+  margin-top: 1.75em;
+  margin-bottom: 0.75em;
+  color: #1a202c;
+}
+
+/* Adjust spacing for mobile screens */
+@media (max-width: 640px) {
+  .article-content p {
+    margin-bottom: 1.25em;
+  }
+  
+  .article-content h1 {
+    font-size: 1.5rem;
+    line-height: 2rem;
+    margin-top: 1.75em;
+  }
+  
+  .article-content h2 {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+    margin-top: 1.5em;
+  }
+  
+  .article-content h3 {
+    font-size: 1.125rem;
+    line-height: 1.5rem;
+    margin-top: 1.25em;
+  }
+  
+  .article-content img {
+    margin: 1.5em auto;
+  }
+}
+
+/* Lists styles */
+.article-content ul, 
+.article-content ol {
+  margin-top: 1em;
+  margin-bottom: 1em;
+  padding-left: 1.5em;
+}
+
+.article-content li {
+  margin-bottom: 0.5em;
+}
+
+/* Blockquote styles */
+.article-content blockquote {
+  border-left: 4px solid #9333ea; /* Purple to match the theme */
+  padding-left: 1rem;
+  margin-left: 0;
+  margin-right: 0;
+  font-style: italic;
+  color: #4b5563;
+  background-color: #f9fafb;
+  padding: 1rem;
+  border-radius: 0.25rem;
+}
+
+/* Link styles */
+.article-content a {
+  color: #9333ea; /* Purple to match the theme */
+  text-decoration: none;
+  transition: color 0.2s ease-in-out;
+}
+
+.article-content a:hover {
+  text-decoration: underline;
+}
+
+/* Code block */
+.article-content pre {
+  background-color: #f8f9fa;
+  border-radius: 0.375rem;
+  padding: 1rem;
+  overflow-x: auto;
+  margin: 1.5em 0;
+}
+
+.article-content code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.875em;
+  background-color: rgba(0, 0, 0, 0.05);
+  padding: 0.2em 0.4em;
+  border-radius: 0.25rem;
+}
+
+/* Table styles */
+.article-content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.5em 0;
+  overflow-x: auto;
+  display: block;
+}
+
+.article-content table th {
+  background-color: #f3f4f6;
+  font-weight: 600;
+  text-align: left;
+  padding: 0.75rem;
+  border: 1px solid #e5e7eb;
+}
+
+.article-content table td {
+  padding: 0.75rem;
+  border: 1px solid #e5e7eb;
+}
+
+.article-content table tr:nth-child(even) {
+  background-color: #f9fafb;
+}
+
+/* Fix for small screens */
+@media (max-width: 480px) {
+  .article-content {
+    font-size: 0.9375rem;
+  }
+  
+  .article-content pre,
+  .article-content code {
+    font-size: 0.8125rem;
+  }
+  
+  .article-content table th,
+  .article-content table td {
+    padding: 0.5rem;
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/* Add these news-specific styles to your global CSS file (alongside the article-content styles) */
+
+/* Ensure hover states for news links are blue */
+.news-link:hover {
+  color: #3b82f6; /* Tailwind blue-500 */
+}
+
+/* Enhance news article category badges */
+.news-category {
+  background-color: #2563eb; /* Tailwind blue-600 */
+  color: white;
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding: 0.25rem 0.75rem;
+  border-radius: 9999px;
+  display: inline-block;
+}
+
+/* News-specific related content cards */
+.news-card {
+  transition: all 0.2s ease-in-out;
+}
+
+.news-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+}
+
+/* News content additional styling */
+.news-content h2,
+.news-content h3,
+.news-content h4 {
+  color: #1e40af; /* Slightly blue tint for news headings */
+}
+
+/* News quote styling */
+.news-content blockquote {
+  border-left: 4px solid #3b82f6; /* Blue accent for news quotes */
+}
+
+
+
+
+
+
+
+
+
+/* Add these gadget-specific styles to your global CSS file */
+
+/* Gadget content specific enhancements */
+.gadget-content {
+  /* Inherit all article-content styles first */
+}
+
+/* Enhanced gadget headings with purple accent */
+.gadget-content h2 {
+  color: #7e22ce; /* Purple-700 */
+  position: relative;
+  padding-bottom: 0.5rem;
+}
+
+.gadget-content h2::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 3rem;
+  height: 0.2rem;
+  background-color: #a855f7; /* Purple-500 */
+  border-radius: 0.125rem;
+}
+
+.gadget-content h3 {
+  color: #9333ea; /* Purple-600 */
+}
+
+/* Product specs styling */
+.gadget-content table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 1.5rem 0;
+  font-size: 0.9375rem;
+}
+
+.gadget-content table th {
+  background-color: #f5f3ff; /* Purple-50 */
+  color: #6b21a8; /* Purple-800 */
+}
+
+.gadget-content table tr:nth-child(even) {
+  background-color: #faf5ff; /* Purple-50 */
+}
+
+/* Callout boxes for specifications */
+.gadget-content .specs-box,
+.gadget-content div[class*="specs"],
+.gadget-content div[class*="specification"] {
+  background-color: #f5f3ff; /* Purple-50 */
+  border-left: 4px solid #a855f7; /* Purple-500 */
+  padding: 1rem;
+  margin: 1.5rem 0;
+  border-radius: 0.25rem;
+}
+
+/* Styling for pros and cons lists */
+.gadget-content .pros li::before,
+.gadget-content ul[class*="pros"] li::before {
+  content: "✓";
+  color: #16a34a; /* Green-600 */
+  font-weight: bold;
+  display: inline-block;
+  width: 1em;
+  margin-left: -1.5em;
+}
+
+.gadget-content .cons li::before,
+.gadget-content ul[class*="cons"] li::before {
+  content: "✗";
+  color: #dc2626; /* Red-600 */
+  font-weight: bold;
+  display: inline-block;
+  width: 1em;
+  margin-left: -1.5em;
+}
+
+/* Mobile optimization for gadget reviews */
+@media (max-width: 640px) {
+  .gadget-content table {
+    font-size: 0.8125rem;
+  }
+  
+  .gadget-content table th,
+  .gadget-content table td {
+    padding: 0.5rem 0.25rem;
+  }
+  
+  /* Better display for spec tables on mobile */
+  .gadget-content table.specs-table {
+    display: block;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+}
+
+.sidebar {
+  will-change: transform;
+}
+
+
+
+
+
+
+
+
