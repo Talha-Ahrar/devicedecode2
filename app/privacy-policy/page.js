@@ -287,14 +287,7 @@ export default function PrivacyPolicyPage() {
                 </p>
 
                 <h3 className="text-xl font-semibold mt-6 mb-3 text-gray-800">
-                  5.2 Vercel Analytics
-                </h3>
-                <p className="mb-4 leading-relaxed">
-                  We use Vercel Analytics to monitor website performance and user experience metrics. This helps us identify and fix performance issues to provide you with a faster, more reliable experience.
-                </p>
-
-                <h3 className="text-xl font-semibold mt-6 mb-3 text-gray-800">
-                  5.3 Microsoft Clarity
+                  5.2 Microsoft Clarity
                 </h3>
                 <p className="leading-relaxed">
                   We use Microsoft Clarity to understand user interactions, identify usability issues, and improve the overall user experience through anonymous session recordings and heatmaps.

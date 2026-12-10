@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 
 // --- COST OPTIMIZATION CACHE ---
-// s-maxage=3600: Cache on Vercel Edge for 1 Hour (Reduces bill significantly)
+// s-maxage=3600: Cache public listings for 1 hour.
 // stale-while-revalidate=86400: Serve old content for 1 day while updating in background
 const CACHE_CONTROL = 'public, s-maxage=3600, stale-while-revalidate=86400';
 const MAX_LIMIT = 24;

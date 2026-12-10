@@ -7,7 +7,6 @@ const normalizeCountry = (value) => {
 
 export function GET(request) {
   const countryCode = normalizeCountry(
-    request.headers.get('x-vercel-ip-country') ||
     request.headers.get('cf-ipcountry')
   );
 

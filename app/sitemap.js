@@ -185,7 +185,7 @@ export default async function sitemap() {
       }
     })
     
-    // ⚡ Final Limit: 10,000 URLs (Safe for Vercel/Node)
+    // ⚡ Final Limit: 10,000 URLs
     const finalUrls = Array.from(uniqueMap.values()).slice(0, 10000) 
 
     const duration = Date.now() - startTime

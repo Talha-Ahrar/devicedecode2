@@ -1,8 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Analytics } from '@vercel/analytics/react';
-import { SpeedInsights } from '@vercel/speed-insights/next';
 import GAListener from '@/components/GAListener';
 
 export default function DeferredAnalytics() {
@@ -52,8 +50,6 @@ export default function DeferredAnalytics() {
 
   return (
     <>
-      <SpeedInsights />
-      <Analytics />
       <GAListener />
     </>
   );

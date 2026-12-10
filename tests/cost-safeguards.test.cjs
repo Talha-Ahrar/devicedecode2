@@ -98,22 +98,14 @@ test('blocked session storage does not prevent country detection', async () => {
   });
   assert.equal(await mod.getVisitorCountry(), 'AU');
 });
-test('Fluid migration retains the existing 15-second request duration safeguard', () => {
-  const config = JSON.parse(fs.readFileSync('vercel.json', 'utf8'));
-  assert.equal(config.fluid, true);
-  assert.equal(config.functions['app/**/*'].maxDuration, 15);
-});
 
-test('Vercel CSP permits AdSense without the affiliate script', () => {
-  const config = JSON.parse(fs.readFileSync('vercel.json', 'utf8'));
-  const header = config.headers
-    .flatMap(rule => rule.headers)
-    .find(item => item.key.toLowerCase() === 'content-security-policy');
-  const directives = Object.fromEntries(header.value.split(';').map(directive => {
-    const [name, ...sources] = directive.trim().split(/\s+/);
-    return [name, sources];
-  }));
-  for (const name of ['script-src', 'script-src-elem']) {
-    assert.ok(directives[name].includes('pagead2.googlesyndication.com'));
-  }
+test('country endpoint uses supported proxy country and ignores removed provider header', async () => {
+  const mod = await load('app/api/country/route.js', {}, {
+    'next/server': { NextResponse: { json: (body, options) => ({ body, options }) } },
+  });
+  const result = mod.GET({ headers: new Headers({ 'cf-ipcountry': 'pk', 'x-vercel-ip-country': 'GB' }) });
+  assert.equal(result.body.countryCode, 'PK');
+  assert.equal(result.options.headers['Cache-Control'], 'private, max-age=300');
+  const fallback = mod.GET({ headers: new Headers({ 'x-vercel-ip-country': 'GB' }) });
+  assert.equal(fallback.body.countryCode, 'US');
 });

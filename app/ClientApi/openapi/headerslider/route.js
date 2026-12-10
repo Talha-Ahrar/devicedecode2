@@ -68,7 +68,6 @@ export async function GET(req) {
 
     const headers = req.headers;
     let country = headers.get('x-user-country') ||
-      headers.get('x-vercel-ip-country') ||
       headers.get('cf-ipcountry') || 'US';
     if (country.length > 2) country = 'US';
     country = country.toUpperCase();
@@ -81,7 +80,6 @@ export async function GET(req) {
         headers: {
           'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400',
           'CDN-Cache-Control': 'public, s-maxage=3600',
-          'Vercel-CDN-Cache-Control': 'public, s-maxage=3600',
           'X-Response-Time': `${Date.now() - startTime}ms`,
         },
       }

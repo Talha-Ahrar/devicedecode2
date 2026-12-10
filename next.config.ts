@@ -1,5 +1,4 @@
 import type { NextConfig } from "next";
-import { withBotId } from 'botid/next/config';
 
 // ✅ Next.js Config (modern ES2022 build)
 const nextConfig: NextConfig = {
@@ -123,11 +122,10 @@ const nextConfig: NextConfig = {
                 *.googlesyndication.com pagead2.googlesyndication.com
                 *.googleadservices.com *.doubleclick.net *.google.com
                 accounts.google.com cdn.tiny.cloud *.tinymce.com
-                *.clarity.ms www.clarity.ms *.vercel-analytics.com *.vercel-scripts.com
+                *.clarity.ms www.clarity.ms
                 *.adtrafficquality.google ep2.adtrafficquality.google;
               
               connect-src 'self' 
-                *.vercel.app *.vercel-analytics.com vitals.vercel-analytics.com 
                 *.googleapis.com *.gstatic.com *.googletagmanager.com *.google-analytics.com 
                 region1.google-analytics.com accounts.google.com 
                 cdn.tiny.cloud *.tinymce.com sp.tinymce.com 
@@ -191,4 +189,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withBotId(nextConfig);
+export default nextConfig;

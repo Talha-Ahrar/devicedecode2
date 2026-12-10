@@ -40,7 +40,6 @@ export async function GET(req) {
   try {
     let country =
       req.headers.get('x-user-country') ||
-      req.headers.get('x-vercel-ip-country') ||
       req.headers.get('cf-ipcountry');
 
     country = (country || 'US').toUpperCase().trim();

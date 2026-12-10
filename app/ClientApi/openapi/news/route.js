@@ -131,7 +131,7 @@ export async function GET(request) {
     }, { status: 200 });
     
     // --- COST OPTIMIZATION CACHE ---
-    // s-maxage=3600: Cache on Vercel Edge for 1 Hour (Reduces bill)
+    // s-maxage=3600: Cache public listings for 1 hour.
     // stale-while-revalidate=86400: Serve old content while updating in background
     response.headers.set('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
     response.headers.set('X-Total-Count', total.toString());
