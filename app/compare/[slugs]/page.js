@@ -1,10 +1,11 @@
 import ComparisonPage from './ComparisonPage';
 import { redirect } from 'next/navigation';
+import { getServerApiBaseUrl } from '@/lib/serverApiUrl';
 
 // --- SEO CONFIGURATION ---
 // Canonicals must always point to the public domain, including local previews.
 const BASE_URL = 'https://www.devicedecode.com';
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'https://www.devicedecode.com';
+const API_URL = getServerApiBaseUrl(process.env.NEXT_PUBLIC_API_URL || 'https://www.devicedecode.com');
 
 const COMPARISON_KEYWORDS = [
   'compare mobile phones',

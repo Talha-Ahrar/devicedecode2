@@ -16,6 +16,11 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+For self-hosted deployments, set the server-only `INTERNAL_API_URL` to the
+running app's loopback URL (for example `http://127.0.0.1:3001`). Server-rendered
+content fetches use it instead of the public domain; leave `NEXT_PUBLIC_SITE_URL`
+set to the public HTTPS domain for canonical URLs and sitemaps.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.

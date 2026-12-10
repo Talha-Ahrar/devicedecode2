@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import MobileListClient from './MobileListClient';
+import { getServerApiBaseUrl } from '@/lib/serverApiUrl';
 
 function getPage(value) {
   const page = Number(value);
@@ -8,10 +9,10 @@ function getPage(value) {
 
 // Server-side data fetching for SEO and fast initial load
 async function getMobilesData(searchParams) {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL ||
+  const baseUrl = getServerApiBaseUrl(process.env.NEXT_PUBLIC_SITE_URL ||
     (process.env.NODE_ENV === 'production'
       ? 'https://www.devicedecode.com'
-      : 'http://localhost:3000');
+      : 'http://localhost:3000'));
 
   try {
     const params = new URLSearchParams();
@@ -38,6 +39,10 @@ async function getMobilesData(searchParams) {
       })
     ]);
 
+    if (!mobilesRes.ok || !brandsRes.ok) {
+      throw new Error(`Mobile list API error: ${mobilesRes.status}, ${brandsRes.status}`);
+    }
+
     const [mobilesData, brandsData] = await Promise.all([
       mobilesRes.json(),
       brandsRes.json()
@@ -59,7 +64,7 @@ async function getMobilesData(searchParams) {
     };
   } catch (error) {
     console.error('Error fetching mobiles data:', error);
-    return { mobiles: [], brands: [], pagination: { totalItems: 0 } };
+    throw error;
   }
 }
 

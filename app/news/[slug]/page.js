@@ -1,5 +1,6 @@
 import NewsViewClient from './NewsViewClient';
 import { notFound } from 'next/navigation';
+import { getServerApiBaseUrl } from '@/lib/serverApiUrl';
 
 // Cache for 24 hours — ISR only rewrites once per day per page
 export const revalidate = 300;
@@ -23,18 +24,14 @@ const getOptimizedImageUrl = (baseUrl, slug, imageField) => {
 
 // --- DATA FETCHER ---
 async function getNewsData(slug) {
-  const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.devicedecode.com';
-  try {
-    const res = await fetch(`${BASE_URL}/ClientApi/openapi/news/${slug}`, {
-      // 💰 Force cache to prevent hitting API on every build
-      next: { revalidate: 300, tags: ['news', `news:${slug}`] }
-    });
+  const BASE_URL = getServerApiBaseUrl(process.env.NEXT_PUBLIC_SITE_URL || 'https://www.devicedecode.com');
+  const res = await fetch(`${BASE_URL}/ClientApi/openapi/news/${slug}`, {
+    next: { revalidate: 300, tags: ['news', `news:${slug}`] }
+  });
 
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`News API error: ${res.status}`);
+  return await res.json();
 }
 
 // --- METADATA GENERATOR ---

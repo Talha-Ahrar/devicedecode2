@@ -1,5 +1,6 @@
 import GadgetViewClient from './GadgetViewClient';
 import { notFound } from 'next/navigation';
+import { getServerApiBaseUrl } from '@/lib/serverApiUrl';
 
 // 💰 LOW COST: Cache statically for 24 hours. Minimal serverless bills.
 export const revalidate = 300; 
@@ -13,18 +14,14 @@ const getOptimizedImageUrl = (baseUrl, slug, imageField) => {
 };
 
 async function getGadgetData(slug) {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.devicedecode.com';
-  try {
-    const res = await fetch(`${baseUrl}/ClientApi/openapi/gadgets/${slug}`, {
-      // Use standard fetch cache for static generation
-      next: { revalidate: 300, tags: ['gadgets', `gadget:${slug}`] }
-    });
-    
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
+  const baseUrl = getServerApiBaseUrl(process.env.NEXT_PUBLIC_SITE_URL || 'https://www.devicedecode.com');
+  const res = await fetch(`${baseUrl}/ClientApi/openapi/gadgets/${slug}`, {
+    next: { revalidate: 300, tags: ['gadgets', `gadget:${slug}`] }
+  });
+
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Gadget API error: ${res.status}`);
+  return await res.json();
 }
 
 export async function generateMetadata({ params }) {

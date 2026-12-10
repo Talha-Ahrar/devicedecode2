@@ -1,6 +1,7 @@
 import MobileDetailClient from './MobileDetailClient';
 import { notFound } from 'next/navigation';
 import { getRamStorageVariants } from '@/lib/mobileVariants.mjs';
+import { getServerApiBaseUrl } from '@/lib/serverApiUrl';
 
 function getSpecificationProperties(sections, ramStorage) {
   const safeSections = sections && typeof sections === 'object' ? sections : {};
@@ -55,10 +56,10 @@ function getVerifiedRating(mobile) {
 
 // Fetch mobile data with caching
 async function getMobileData(slug) {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL ||
+  const baseUrl = getServerApiBaseUrl(process.env.NEXT_PUBLIC_SITE_URL ||
     (process.env.NODE_ENV === 'production'
       ? 'https://www.devicedecode.com'
-      : 'http://localhost:3000');
+      : 'http://localhost:3000'));
 
   try {
     const response = await fetch(`${baseUrl}/ClientApi/openapi/mobiles/${slug}`, {
@@ -72,7 +73,7 @@ async function getMobileData(slug) {
     }
 
     const result = await response.json();
-    if (!result.success || !result.data) return null;
+    if (!result.success || !result.data) throw new Error('Invalid mobile API response');
 
     return {
       ...result.data,
@@ -84,7 +85,7 @@ async function getMobileData(slug) {
     };
   } catch (error) {
     console.error('Error fetching mobile data:', error);
-    return null;
+    throw error;
   }
 }
 
@@ -207,7 +208,7 @@ export async function generateMetadata({ params }) {
 // Generate static params for popular phones
 export async function generateStaticParams() {
   try {
-    const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.devicedecode.com';
+    const baseUrl = getServerApiBaseUrl(process.env.NEXT_PUBLIC_SITE_URL || 'https://www.devicedecode.com');
     const response = await fetch(`${baseUrl}/ClientApi/openapi/mobileslist?limit=200&sort=popular`, {
       next: { revalidate: 86400 }
     });

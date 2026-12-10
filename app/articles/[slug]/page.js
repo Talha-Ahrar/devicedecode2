@@ -1,5 +1,6 @@
 import ArticleViewClient from './ArticleViewClient';
 import { notFound } from 'next/navigation';
+import { getServerApiBaseUrl } from '@/lib/serverApiUrl';
 
 // Keep indexed article URLs fast while allowing newly-published and edited
 // content to appear without waiting for a new deployment.
@@ -48,7 +49,7 @@ const getOptimizedImageUrl = (slug, imageField) => {
 
 const getArticle = async (slug) => {
   const res = await fetch(
-    `${SITE_URL}/ClientApi/openapi/articles/${encodeURIComponent(slug)}`,
+    `${getServerApiBaseUrl(SITE_URL)}/ClientApi/openapi/articles/${encodeURIComponent(slug)}`,
     {
       headers: { Accept: 'application/json' },
       next: {
@@ -58,7 +59,8 @@ const getArticle = async (slug) => {
     }
   );
 
-  if (!res.ok) return null;
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Article API error: ${res.status}`);
 
   const data = await res.json();
   if (!data?.article) return null;
@@ -74,7 +76,7 @@ const getArticle = async (slug) => {
 export async function generateStaticParams() {
   try {
     const res = await fetch(
-      `${SITE_URL}/ClientApi/openapi/articles?limit=100`,
+      `${getServerApiBaseUrl(SITE_URL)}/ClientApi/openapi/articles?limit=100`,
       {
         headers: { Accept: 'application/json' },
         next: { revalidate: 300, tags: ['articles'] },
@@ -187,11 +189,10 @@ export async function generateMetadata({ params }) {
 
 export default async function ArticlePage({ params }) {
   const { slug } = await params;
+  const result = await getArticle(slug);
+  if (!result?.article) notFound();
 
   try {
-    const result = await getArticle(slug);
-    if (!result?.article) notFound();
-
     const { article, relatedArticles } = result;
 
     const headerImage = getOptimizedImageUrl(

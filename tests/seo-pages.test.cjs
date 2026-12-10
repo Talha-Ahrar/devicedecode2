@@ -7,16 +7,17 @@ const ts = require('typescript');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 
-function loadPage(file, imports, fetch) {
+function loadPage(file, imports, fetch, env = {}) {
   const source = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 },
   }).outputText;
   const exports = {};
   const context = {
     exports, URLSearchParams, console, fetch,
-    process: { env: { NEXT_PUBLIC_SITE_URL: 'https://test.example', NEXT_PUBLIC_API_URL: 'https://test.example' } },
+    process: { env: { NEXT_PUBLIC_SITE_URL: 'https://test.example', NEXT_PUBLIC_API_URL: 'https://test.example', ...env } },
     require(name) {
       if (name === 'react' || name === 'react/jsx-runtime') return require(name);
+      if (name === '@/lib/serverApiUrl') return loadPage('lib/serverApiUrl.js', {}, undefined, env);
       if (name in imports) return imports[name];
       throw new Error(`Unexpected import: ${name}`);
     },
@@ -40,9 +41,9 @@ test('mobile page links reach server-rendered page 2 and the last page', async (
   }, async url => {
     const parsed = new URL(url);
     calls.push(parsed);
-    if (parsed.pathname.endsWith('getcat_menu')) return { json: async () => ({ success: true, data: [] }) };
+    if (parsed.pathname.endsWith('getcat_menu')) return { ok: true, json: async () => ({ success: true, data: [] }) };
     const number = Number(parsed.searchParams.get('page'));
-    return { json: async () => ({
+    return { ok: true, json: async () => ({
       success: true,
       data: [{ slug: `phone-${number}`, brand: 'Test', model: `Phone ${number}` }],
       pagination: { currentPage: number, totalItems: 25, itemsPerPage: 12 },
@@ -105,4 +106,58 @@ test('phone without reviews does not promise a review or truncate its descriptio
   assert.doesNotMatch(meta.title, /review/i);
   assert.match(meta.description, /\.$/);
   assert.equal(meta.robots.index, true);
+});
+
+test('server-rendered pages use the internal API while retaining public canonicals', async () => {
+  const calls = [];
+  const env = { INTERNAL_API_URL: 'http://127.0.0.1:3001/' };
+  const mobile = loadPage('app/mobiles/[slug]/page.js', {
+    './MobileDetailClient': { default: () => null },
+    'next/navigation': { notFound: () => {} },
+    '@/lib/mobileVariants.mjs': { getRamStorageVariants: () => [] },
+  }, async url => {
+    calls.push(url);
+    return { ok: true, json: async () => ({
+      success: true, data: { brand: 'Test', model: 'Phone' },
+    }) };
+  }, env);
+  const mobileMeta = await mobile.generateMetadata({ params: Promise.resolve({ slug: 'test-phone' }) });
+  assert.equal(calls[0], 'http://127.0.0.1:3001/ClientApi/openapi/mobiles/test-phone');
+  assert.equal(mobileMeta.alternates.canonical, 'https://www.devicedecode.com/mobiles/test-phone');
+
+  const article = loadPage('app/articles/[slug]/page.js', {
+    './ArticleViewClient': { default: () => null },
+    'next/navigation': { notFound: () => {} },
+  }, async url => {
+    calls.push(url);
+    return { ok: true, json: async () => ({ article: { title: 'Test article' } }) };
+  }, env);
+  const articleMeta = await article.generateMetadata({ params: Promise.resolve({ slug: 'test-article' }) });
+  assert.equal(calls[1], 'http://127.0.0.1:3001/ClientApi/openapi/articles/test-article');
+  assert.equal(articleMeta.alternates.canonical, 'https://test.example/articles/test-article');
+});
+
+test('server API URL falls back to the public site when no internal URL is configured', () => {
+  const helper = loadPage('lib/serverApiUrl.js', {});
+  assert.equal(helper.getServerApiBaseUrl('https://test.example/'), 'https://test.example');
+});
+
+test('content pages distinguish a missing item from an upstream failure', async () => {
+  const cases = [
+    ['app/mobiles/[slug]/page.js', {
+      './MobileDetailClient': { default: () => null },
+      '@/lib/mobileVariants.mjs': { getRamStorageVariants: () => [] },
+    }],
+    ['app/articles/[slug]/page.js', { './ArticleViewClient': { default: () => null } }],
+    ['app/news/[slug]/page.js', { './NewsViewClient': { default: () => null } }],
+    ['app/gadgets/[slug]/page.js', { './GadgetViewClient': { default: () => null } }],
+  ];
+
+  for (const [file, imports] of cases) {
+    imports['next/navigation'] = { notFound: () => { throw new Error('NOT_FOUND'); } };
+    const missing = loadPage(file, imports, async () => ({ ok: false, status: 404 }));
+    await assert.rejects(missing.default({ params: Promise.resolve({ slug: 'missing' }) }), /NOT_FOUND/);
+    const failed = loadPage(file, imports, async () => ({ ok: false, status: 429 }));
+    await assert.rejects(failed.default({ params: Promise.resolve({ slug: 'existing' }) }), /API error: 429/i);
+  }
 });
