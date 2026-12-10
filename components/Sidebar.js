@@ -69,7 +69,7 @@ const VirtualizedList = React.memo(function VirtualizedListComponent({ items, on
   );
 });
 
-export default function Sidebar({ isMobile }) {
+export default function Sidebar() {
   const [state, setState] = useState({ items: [], loading: true, searchQuery: '' });
   const { isOpen, sidebarType, closeSidebar } = useSidebar();
   const searchParams = useSearchParams();
@@ -105,6 +105,10 @@ export default function Sidebar({ isMobile }) {
     return state.items.filter(i => i.name.toLowerCase().includes(state.searchQuery.toLowerCase()));
   }, [state.items, state.searchQuery]);
 
+  const handleItemClick = () => {
+    if (window.innerWidth < 768) closeSidebar();
+  };
+
   const uiConfig = {
     mobile: { text: 'Mobile Brands', icon: Smartphone },
     gadget: { text: 'Gadgets', icon: Laptop },
@@ -114,9 +118,9 @@ export default function Sidebar({ isMobile }) {
 
   return (
     <>
-      {isMobile && isOpen && (
+      {isOpen && (
         <div 
-          className="fixed inset-0 bg-black/60 z-[140] backdrop-blur-sm" 
+          className="fixed inset-0 bg-black/60 z-[140] backdrop-blur-sm md:hidden"
           onClick={closeSidebar}
           role="presentation"
           aria-hidden="true"
@@ -157,15 +161,13 @@ export default function Sidebar({ isMobile }) {
             <h2 className="font-bold flex items-center gap-2 text-[11px] uppercase tracking-widest text-indigo-100">
               <uiConfig.icon size={16} aria-hidden="true" /> {uiConfig.text}
             </h2>
-            {isMobile && (
-              <button 
-                onClick={closeSidebar} 
-                className="p-1 hover:bg-white/10 rounded transition-colors"
-                aria-label="Close sidebar"
-              >
-                <X size={20}/>
-              </button>
-            )}
+            <button
+              onClick={closeSidebar}
+              className="md:hidden p-1 hover:bg-white/10 rounded transition-colors"
+              aria-label="Close sidebar"
+            >
+              <X size={20}/>
+            </button>
           </div>
 
           <div className="p-3">
@@ -186,7 +188,7 @@ export default function Sidebar({ isMobile }) {
                {[1,2,3,4].map(i => <div key={i} className="h-8 bg-white/5 animate-pulse rounded-lg"/>)}
              </div>
           ) : (
-            <VirtualizedList items={filteredItems} onItemClick={isMobile ? closeSidebar : null} currentCategory={currentCategory} />
+            <VirtualizedList items={filteredItems} onItemClick={handleItemClick} currentCategory={currentCategory} />
           )}
         </div>
       </nav>
