@@ -27,7 +27,7 @@ const SearchComponent = ({ onSelect, currentSlugs = [] }) => {
         }
         
         // Load search cache from localStorage
-        const searchCache = localStorage.getItem('compare_search_cache');
+        const searchCache = localStorage.getItem('compare_search_cache_v2');
         if (searchCache) {
           const cached = JSON.parse(searchCache);
           Object.entries(cached).forEach(([key, val]) => {
@@ -92,6 +92,13 @@ const SearchComponent = ({ onSelect, currentSlugs = [] }) => {
     };
   }, []);
 
+  const filterSelected = useCallback((groups) => groups
+    .map(group => ({
+      brand: group.brand,
+      models: group.models.filter(model => !currentSlugs.includes(model.slug))
+    }))
+    .filter(group => group.models.length > 0), [currentSlugs]);
+
   // 4. Search API Logic with Caching
   const performSearch = useCallback(async (term) => {
     if (!term.trim()) {
@@ -104,7 +111,7 @@ const SearchComponent = ({ onSelect, currentSlugs = [] }) => {
     
     // Check in-memory cache first (instant retrieval)
     if (cacheRef.current.has(cacheKey)) {
-      const cached = cacheRef.current.get(cacheKey);
+      const cached = filterSelected(cacheRef.current.get(cacheKey));
       setSearchResults(cached);
       setShowHistory(false);
       setLoading(false);
@@ -134,16 +141,8 @@ const SearchComponent = ({ onSelect, currentSlugs = [] }) => {
          return;
       }
 
-      // Filter already selected items
-      const transformedResults = data.results
-        .map(brandGroup => ({
-          brand: brandGroup.brand,
-          models: brandGroup.models.filter(model => !currentSlugs.includes(model.slug))
-        }))
-        .filter(brandGroup => brandGroup.models.length > 0);
-
-      // Store minimal fields only (no headerImage to reduce cache size)
-      const minimalResults = transformedResults.map(group => ({
+      // Store minimal, unfiltered fields (selection filter is applied at display time)
+      const minimalResults = (data.results || []).map(group => ({
         brand: group.brand,
         models: group.models.map(model => ({
           slug: model.slug,
@@ -151,6 +150,13 @@ const SearchComponent = ({ onSelect, currentSlugs = [] }) => {
           ramStorage: model.ramStorage
         }))
       }));
+      const transformedResults = filterSelected(minimalResults);
+
+      // Don't cache empty responses
+      if (minimalResults.length === 0) {
+        setSearchResults([]);
+        return;
+      }
 
       // Save to in-memory cache
       cacheRef.current.set(cacheKey, minimalResults);
@@ -162,7 +168,7 @@ const SearchComponent = ({ onSelect, currentSlugs = [] }) => {
             Array.from(cacheRef.current.entries())
               .slice(-25) // Keep latest 25 searches to avoid quota
           );
-          localStorage.setItem('compare_search_cache', JSON.stringify(cacheObj));
+          localStorage.setItem('compare_search_cache_v2', JSON.stringify(cacheObj));
         } catch {
           // If quota exceeded, shrink further and retry once
           try {
@@ -170,7 +176,7 @@ const SearchComponent = ({ onSelect, currentSlugs = [] }) => {
               Array.from(cacheRef.current.entries())
                 .slice(-10)
             );
-            localStorage.setItem('compare_search_cache', JSON.stringify(fallbackObj));
+            localStorage.setItem('compare_search_cache_v2', JSON.stringify(fallbackObj));
           } catch {
             // Skip caching if still over quota
             console.warn('Cache save skipped (quota exceeded)');
@@ -186,7 +192,7 @@ const SearchComponent = ({ onSelect, currentSlugs = [] }) => {
     } finally {
       setLoading(false);
     }
-  }, [currentSlugs]);
+  }, [filterSelected]);
 
   // 5. Debounce Handler - 60ms for fast response
   const handleSearch = (term) => {

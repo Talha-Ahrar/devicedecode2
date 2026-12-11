@@ -90,19 +90,21 @@ export async function POST(request) {
             results = await collection.aggregate(atlasPipeline).toArray();
             
         } catch (atlasError) {
-            // --- STRATEGY 2: Fallback Regex (Safety Net) ---
-            // If Atlas fails, this ensures the search still works
             console.warn("Atlas Search skipped/failed. Using Regex fallback.");
-            
-            const regex = new RegExp(query.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&'), 'i');
-            
+        }
+
+        if (results.length === 0) {
+            // --- STRATEGY 2: Fallback Regex (Safety Net) ---
+            // Every word must match brand, model or slug, so "vivo x500" finds "Vivo X500 Pro"
+            const tokens = query.split(/[\s-]+/).filter(Boolean).slice(0, 6);
+            const tokenFilters = tokens.map(token => {
+                const regex = new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+                return { $or: [{ brand: regex }, { model: regex }, { slug: regex }] };
+            });
+
             results = await collection.find({
                 isActive: true,
-                $or: [
-                    { brand: regex },
-                    { model: regex },
-                    { slug: regex }
-                ]
+                $and: tokenFilters
             })
             .project({
                 brand: 1, model: 1, slug: 1, headerImage: 1,
