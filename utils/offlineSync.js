@@ -1,4 +1,5 @@
 // File: utils/offlineSync.js
+import { getContactCaptchaToken } from './contactRecaptcha';
 
 /**
  * Utility to check for any saved offline forms and attempt to submit them
@@ -20,17 +21,20 @@ export const syncOfflineForms = async () => {
       
       try {
         // Attempt to submit the form
+        const captchaToken = await getContactCaptchaToken();
         const response = await fetch('/api/contact', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify(form),
+          body: JSON.stringify({ ...form, captchaToken }),
         });
         
         if (response.ok) {
           // Add to list of successful submissions
           successfulSubmissions.push(i);
+        } else {
+          console.error('Failed to sync offline form:', response.status);
         }
       } catch (error) {
         console.error('Failed to sync offline form:', error);

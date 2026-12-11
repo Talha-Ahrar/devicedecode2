@@ -36,3 +36,10 @@ The server checks GitHub `main` for updates, builds a release, and activates it
 after a successful build. The application environment stays on the server and
 must not be committed. BotID protection and Vercel analytics are not enabled;
 Google Analytics and Microsoft Clarity remain configured.
+
+The contact form requires Google reCAPTCHA v3. Set
+`NEXT_PUBLIC_RECAPTCHA_SITE_KEY` to the public site key before building and
+`RECAPTCHA_SECRET_KEY` to its matching secret on the server. Register
+`devicedecode.com` with Google; add `localhost` for local testing. The contact
+API requires action `contact`, a score of at least 0.5, and a matching hostname.
+Missing or failed verification blocks submission, including offline retries.

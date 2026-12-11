@@ -1,10 +1,11 @@
 // app/contact-us/ContactClient.js
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Send, CheckCircle, XCircle, Info } from 'lucide-react';
 import { Toaster, toast } from 'react-hot-toast';
-import { setupOfflineSync, syncOfflineForms } from '@/utils/offlineSync';
+import { syncOfflineForms } from '@/utils/offlineSync';
+import { getContactCaptchaToken } from '@/utils/contactRecaptcha';
 
 export default function ContactClient() {
   const [formData, setFormData] = useState({
@@ -17,35 +18,44 @@ export default function ContactClient() {
   const [submitStatus, setSubmitStatus] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [offlineForms, setOfflineForms] = useState(0);
+  const syncing = useRef(false);
 
   // Setup offline form syncing and check for any saved forms
   useEffect(() => {
-    setupOfflineSync();
-    
     // Check if there are any saved forms
     const savedForms = JSON.parse(localStorage.getItem('savedContactForms') || '[]');
     setOfflineForms(savedForms.length);
     
     // Setup event listener for online status changes
-    const handleOnlineStatusChange = () => {
-      if (navigator.onLine && offlineForms > 0) {
-        syncOfflineForms().then(result => {
-          if (result && result.success) {
-            setOfflineForms(result.remaining);
-            if (result.submitted > 0) {
-              toast.success(`${result.submitted} offline message(s) sent successfully!`);
-            }
+    const handleOnlineStatusChange = async () => {
+      if (!navigator.onLine || syncing.current) return;
+      syncing.current = true;
+      try {
+        const result = await syncOfflineForms();
+        if (result) {
+          setOfflineForms(result.remaining);
+          if (result.submitted > 0) {
+            toast.success(`${result.submitted} offline message(s) sent successfully!`);
           }
-        });
+          if (result.remaining > 0) {
+            toast.error('Saved messages could not be sent. Please reload the page to retry.');
+          }
+        }
+      } catch (error) {
+        console.error('Offline contact sync failed:', error);
+        toast.error('Saved messages could not be sent. Please reload the page to retry.');
+      } finally {
+        syncing.current = false;
       }
     };
     
     window.addEventListener('online', handleOnlineStatusChange);
+    handleOnlineStatusChange();
     
     return () => {
       window.removeEventListener('online', handleOnlineStatusChange);
     };
-  }, [offlineForms]);
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -101,12 +111,13 @@ export default function ContactClient() {
     }
     
     try {
+      const captchaToken = await getContactCaptchaToken();
       const response = await fetch('/api/contact', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({ ...formData, captchaToken }),
       });
       
       const data = await response.json();
@@ -369,6 +380,12 @@ export default function ContactClient() {
               placeholder="Please provide detailed information about your inquiry..."
             />
           </div>
+
+          <p className="text-xs text-gray-500">
+            This site is protected by reCAPTCHA and the Google{' '}
+            <a href="https://policies.google.com/privacy">Privacy Policy</a> and{' '}
+            <a href="https://policies.google.com/terms">Terms of Service</a> apply.
+          </p>
           
           <div className="text-center">
             <button

@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { verifyRecaptcha } from '@/lib/recaptcha';
 
 // Base URL for assets - update to your actual domain in production
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://devicedecode.com';
@@ -13,6 +14,16 @@ export async function POST(request) {
       return new Response(
         JSON.stringify({ error: 'All fields are required' }),
         { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const hostnames = ['devicedecode.com', 'www.devicedecode.com'];
+    if (process.env.NODE_ENV !== 'production') hostnames.push('localhost');
+    const verified = await verifyRecaptcha(body.captchaToken, { action: 'contact', hostnames });
+    if (!verified) {
+      return new Response(
+        JSON.stringify({ error: 'Security verification failed. Please try again.' }),
+        { status: 403, headers: { 'Content-Type': 'application/json' } }
       );
     }
     
