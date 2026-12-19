@@ -43,3 +43,47 @@ The contact form requires Google reCAPTCHA v3. Set
 `devicedecode.com` with Google; add `localhost` for local testing. The contact
 API requires action `contact`, a score of at least 0.5, and a matching hostname.
 Missing or failed verification blocks submission, including offline retries.
+
+Admin and user login attempts are limited separately per account. After five
+unsuccessful attempts, further attempts are blocked for 15 minutes. A successful
+login clears the counter. MongoDB stores the counters in `login_attempt_limits`
+and removes expired entries using a TTL index; the application's database user
+must be allowed to create that index. If the database is unavailable, login
+fails closed. This account-based limit does not replace network-level rate
+limiting against attacks across many accounts.
+
+### Admin email campaigns
+
+Only active accounts with the `admin` role can access Email Campaigns. Configure
+server-only `EMAIL_HOST` and `EMAIL_PORT` for the existing SMTP server and set
+`EMAIL_CREDENTIALS_KEY` to a separate, persistent, base64-encoded random
+32-byte key (for example, generate one with
+`node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`).
+Keep the key out of source control and use the same key on every app instance.
+Losing or changing it makes saved passwords unreadable; save the password again
+after a key change. SMTP uses TLS, with implicit TLS on port 465 and STARTTLS on
+other ports. Same-origin checks use the request `Host` or the configured
+`NEXT_PUBLIC_SITE_URL` origin when a reverse proxy forwards an internal host.
+The MongoDB user must also be able to create the campaign delivery index.
+
+In the admin menu, save the sender email and password, download the Excel format,
+and upload the first sheet. Columns are Email, Company Name, Website, and
+Category; multiple categories may be comma-separated, and a default category
+can also be applied to an upload. Up to 2,000 rows can be imported at a time.
+Emails are deduplicated case-insensitively; an Excel import skips existing
+addresses without changing them. Contacts can also be added or updated manually.
+
+Save named plain-text templates with `{{companyName}}`, `{{website}}`, and
+`{{email}}` placeholders. Search contacts and categories and optionally select
+recipients, then create a campaign and review it before selecting Send pending.
+Without a selection, the campaign uses all contacts in the chosen category (or
+all contacts). A campaign can contain up to 1,000 recipients. Keep the page open
+while sending; pause or reopen the campaign to continue. Add selected contacts,
+or contacts newly added since campaign creation, without resetting previous
+delivery records. Create a new campaign with selected recipients for an
+intentional resend. Each campaign records a single attempt per email, even across
+concurrent requests. "Sent" means accepted by SMTP, not necessarily delivered.
+If an outcome is uncertain, it is not automatically retried. After verifying
+with the mail server that an uncertain message was not sent, an admin can
+explicitly mark that recipient pending for retry. An in-progress record cannot
+be retried from the interface.

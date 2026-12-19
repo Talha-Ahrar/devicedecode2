@@ -2,14 +2,26 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { compare } from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { reserveLoginAttempt } from '@/lib/loginAttempts';
 
 export async function POST(request) {
   try {
     const { email, password } = await request.json();
+    if (typeof email !== 'string' || !email.trim() || email.length > 254 ||
+        typeof password !== 'string' || !password || password.length > 1024) {
+      return NextResponse.json({ message: 'Email and password are required' }, { status: 400 });
+    }
     console.log('[API /auth/login] Login attempt for email:', email);
     
     const db = await connectDB();
     console.log('[API /auth/login] Database connected');
+    const attempt = await reserveLoginAttempt(db, 'admin', email);
+    if (!attempt.allowed) {
+      return NextResponse.json(
+        { message: 'Too many login attempts. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(attempt.retryAfter) } }
+      );
+    }
     
     const admin = await db.collection('xadmins').findOne({ email });
     console.log('[API /auth/login] Admin found:', !!admin);
@@ -26,6 +38,8 @@ export async function POST(request) {
       console.log('[API /auth/login] Password does not match');
       return NextResponse.json({ message: 'Invalid credentials' }, { status: 401 });
     }
+
+    await attempt.clear();
 
     console.log('[API /auth/login] Creating JWT token for user:', email);
     

@@ -32,6 +32,7 @@ import NewsManagement from './news-managment/news-managment';
 import GadgetManagement from './gadgets-managment/gadgets-managment';
 import KeywordTracker from './KeywordTracker';
 import BenchmarkManagement from './BenchmarkManagement';
+import EmailManagement from './EmailManagement';
 
 const COMPONENT_LABELS = {
   'User-Activity': 'Users Activity',
@@ -63,6 +64,7 @@ const COMPONENT_LABELS = {
   'keyword-tracker': 'Keywords',
   'dashboard-overview': 'Overview',
   'benchmark-management': 'Benchmarks',
+  'email-management': 'Email Campaigns',
 };
 
 export default function Dashboard() {
@@ -236,7 +238,7 @@ export default function Dashboard() {
 
   const hasAccess = (component) => {
     if (userRole === 'admin') return true;
-    if (component === 'visitor-data') return false;
+    if (component === 'visitor-data' || component === 'email-management') return false;
     if (userRole === 'superuser') return component !== 'create-admin';
     return true;
   };
@@ -276,6 +278,7 @@ export default function Dashboard() {
       case 'monthly-trends': return <MonthlyTrends />;
       case 'keyword-tracker': return <KeywordTracker />;
       case 'benchmark-management': return <BenchmarkManagement />;
+      case 'email-management': return <EmailManagement />;
       case 'dashboard-overview':
         return (
           <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200">

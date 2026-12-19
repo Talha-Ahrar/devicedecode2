@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { compare } from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { reserveLoginAttempt } from '@/lib/loginAttempts';
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -21,11 +22,19 @@ export async function POST(request) {
     const { username, password } = await request.json();
 
     // 1. Basic Validation
-    if (!username || !password) {
+    if (typeof username !== 'string' || !username.trim() || username.length > 254 ||
+        typeof password !== 'string' || !password || password.length > 1024) {
         return NextResponse.json({ message: 'Username and password are required' }, { status: 400 });
     }
 
     const db = await connectDB();
+    const attempt = await reserveLoginAttempt(db, 'user', username);
+    if (!attempt.allowed) {
+      return NextResponse.json(
+        { message: 'Too many login attempts. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(attempt.retryAfter) } }
+      );
+    }
     
     // 2. Get User (Case insensitive search can be safer, but exact match is standard)
     const user = await db.collection('usersadmin').findOne({ username });
@@ -50,6 +59,8 @@ export async function POST(request) {
         { status: 403 }
       );
     }
+
+    await attempt.clear();
 
     // 5. Real-time Quota Calculation for Guest Users
     let finalQuota = null; // Default to null if not guest

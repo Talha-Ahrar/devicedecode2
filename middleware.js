@@ -30,7 +30,7 @@ export async function middleware(request) {
 
   // 1. If no token is present, redirect to login
   if (!token) {
-    return NextResponse.redirect(new URL('/login', request.url));
+    return new NextResponse(null, { status: 307, headers: { Location: '/login' } });
   }
 
   try {
@@ -43,7 +43,7 @@ export async function middleware(request) {
     // 3. Admin Authorization Logic
     // Example: Restricting superusers from the create-admin page
     if (role === 'superuser' && pathname.startsWith('/admin/create-admin')) {
-      return NextResponse.redirect(new URL('/admin/unauthorized', request.url));
+      return new NextResponse(null, { status: 307, headers: { Location: '/admin/unauthorized' } });
     }
 
     // 4. Token is valid and user is authorized
@@ -53,7 +53,7 @@ export async function middleware(request) {
     console.error('[MIDDLEWARE] Auth Error:', error.message);
     
     // If token is expired or invalid, clear it and force login
-    const response = NextResponse.redirect(new URL('/login', request.url));
+    const response = new NextResponse(null, { status: 307, headers: { Location: '/login' } });
     response.cookies.delete('token');
     return response;
   }

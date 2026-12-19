@@ -22,6 +22,7 @@ import {
   Trash2,
   Search,
   Cpu,
+  Mail,
 } from "lucide-react";
 
 export default function Sidebar({
@@ -173,6 +174,12 @@ export default function Sidebar({
     {
       section: "Website",
       items: [
+        {
+          id: "email-management",
+          label: "Email Campaigns",
+          icon: <Mail className="w-4 h-4" />,
+          requiredRole: "admin",
+        },
         {
           id: "News-Ticker",
           label: "News Ticker",
