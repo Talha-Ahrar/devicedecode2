@@ -210,6 +210,22 @@ test('sender credentials are encrypted and changing address requires a new passw
   assert.equal(JSON.stringify(saved).includes('new-mail-secret'), false);
 });
 
+test('saving credentials reports a missing server encryption key without exposing secrets', async () => {
+  const app = setup(async () => ({ accepted: [], rejected: [] }));
+  const key = env.EMAIL_CREDENTIALS_KEY;
+  delete env.EMAIL_CREDENTIALS_KEY;
+  try {
+    const result = await app.route.POST(app.request({
+      action: 'settings', email: 'new@example.com', password: 'new-mail-secret',
+    }));
+    assert.equal(result.status, 503);
+    assert.match(result.body.error, /EMAIL_CREDENTIALS_KEY/);
+    assert.equal(JSON.stringify(result).includes('new-mail-secret'), false);
+  } finally {
+    env.EMAIL_CREDENTIALS_KEY = key;
+  }
+});
+
 test('ambiguous SMTP failure is not automatically retried and writes require an admin and same origin', async () => {
   let sends = 0;
   const app = setup(async () => { sends++; throw new Error('connection lost'); });

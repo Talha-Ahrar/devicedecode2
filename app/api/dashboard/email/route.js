@@ -4,6 +4,7 @@ import { verify } from 'jsonwebtoken';
 import nodemailer from 'nodemailer';
 import { connectDB } from '@/lib/mongodb';
 import {
+  EmailCredentialsConfigurationError,
   decryptPassword, encryptPassword, normalizeContacts, normalizeEmail, personalize, validateTemplate,
 } from '@/lib/emailCampaigns';
 
@@ -48,6 +49,12 @@ function id(value) {
 
 function fail(error) {
   if (error instanceof RequestError) return NextResponse.json({ error: error.message }, { status: error.status });
+  if (error instanceof EmailCredentialsConfigurationError) {
+    console.error('Email credentials encryption is not configured correctly.');
+    return NextResponse.json({
+      error: 'Set a valid EMAIL_CREDENTIALS_KEY on the server and restart the app.',
+    }, { status: 503 });
+  }
   console.error('Email management error:', error);
   return NextResponse.json({ error: 'Email management failed. Check server logs.' }, { status: 500 });
 }
