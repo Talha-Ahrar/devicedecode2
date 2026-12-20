@@ -19,9 +19,17 @@ async function api(action, data) {
   if (!response.ok) {
     const error = new Error(result.error || 'Request failed');
     error.status = response.status;
+    error.retryAfter = Number(response.headers.get('Retry-After')) || 10;
     throw error;
   }
   return result;
+}
+
+export async function waitBetweenEmails(isPaused, seconds = 10, sleep = ms => new Promise(resolve => setTimeout(resolve, ms))) {
+  for (let elapsed = 0; elapsed < seconds && !isPaused(); elapsed++) {
+    await sleep(1000);
+  }
+  return !isPaused();
 }
 
 function field(row, ...names) {
@@ -40,8 +48,11 @@ export default function EmailManagement() {
   const [contactSearch, setContactSearch] = useState('');
   const [categorySearch, setCategorySearch] = useState('');
   const [selected, setSelected] = useState(new Set());
+  const [showSelectedOnly, setShowSelectedOnly] = useState(false);
+  const [recipientMode, setRecipientMode] = useState('selected');
   const [sender, setSender] = useState({ email: '', password: '' });
   const [contact, setContact] = useState({ email: '', companyName: '', website: '', category: '' });
+  const [editingContact, setEditingContact] = useState(null);
   const [defaultCategory, setDefaultCategory] = useState('');
   const [templateId, setTemplateId] = useState('');
   const [draft, setDraft] = useState(EMPTY_DRAFT);
@@ -67,14 +78,16 @@ export default function EmailManagement() {
     return data;
   }, []);
 
-  const refreshContacts = useCallback(async () => {
+  const refreshContacts = useCallback(async (search = contactSearch, selectedCategory = category) => {
     const requestId = ++contactsRequest.current;
-    const data = await api(`contacts&search=${encodeURIComponent(contactSearch)}&category=${encodeURIComponent(category)}`);
+    const data = showSelectedOnly
+      ? await api('selectedContacts', { emails: [...selected], search, category: selectedCategory })
+      : await api(`contacts&search=${encodeURIComponent(search)}&category=${encodeURIComponent(selectedCategory)}`);
     if (requestId === contactsRequest.current) {
       setContacts(data.contacts);
       setContactsHasMore(data.hasMore);
     }
-  }, [contactSearch, category]);
+  }, [contactSearch, category, selected, showSelectedOnly]);
 
   useEffect(() => {
     refresh().then(data => setSender({ email: data.settings.email || '', password: '' }))
@@ -138,9 +151,14 @@ export default function EmailManagement() {
         category: field(row, 'category', 'categories'),
       }));
       const result = await api('contacts', { contacts, defaultCategory });
+      setSelected(new Set(result.newEmails));
+      setShowSelectedOnly(true);
+      setRecipientMode('selected');
+      setCategory('');
+      setCategorySearch('');
+      setContactSearch('');
       await refresh();
-      await refreshContacts();
-      setNotice(`${result.added} new contacts added; ${result.skipped} duplicate rows skipped without changes.`);
+      setNotice(`${result.added} new contacts added and selected; ${result.skipped} duplicate rows skipped without changes.${result.added > 1000 ? ' Select at most 1000 contacts per campaign.' : ''}`);
     });
   }
 
@@ -154,21 +172,38 @@ export default function EmailManagement() {
     const id = campaignData.campaign._id;
     let sent = 0;
     try {
-      for (const recipient of pending) {
+      for (let index = 0; index < pending.length; index++) {
         if (pause.current) break;
+        const recipient = pending[index];
         let status = 'sent';
-        try {
-          await api('send', { id, email: recipient.email });
-          sent++;
-        } catch (err) {
-          if (err.status !== 409) throw new Error(`${recipient.email}: ${err.message}`);
-          status = 'sending';
+        let finished = false;
+        while (!finished && !pause.current) {
+          try {
+            await api('send', { id, email: recipient.email });
+            sent++;
+            finished = true;
+          } catch (err) {
+            if (err.status === 429) {
+              setNotice(`Waiting ${err.retryAfter} seconds for the server before continuing.`);
+              await waitBetweenEmails(() => pause.current, err.retryAfter);
+            } else if (err.status === 409) {
+              status = 'sending';
+              finished = true;
+            } else {
+              throw new Error(`${recipient.email}: ${err.message}`);
+            }
+          }
         }
+        if (!finished) break;
         setCampaignData(current => current?.campaign._id === id ? {
           ...current,
           deliveries: [...current.deliveries.filter(item => item.email !== recipient.email),
             { email: recipient.email, status }],
         } : current);
+        if (index < pending.length - 1 && !pause.current) {
+          setNotice(`SMTP accepted ${sent} emails. Waiting 10 seconds before the next recipient.`);
+          await waitBetweenEmails(() => pause.current);
+        }
       }
       setNotice(`SMTP accepted ${sent} emails in this run.${pause.current ? ' Sending paused.' : ''}`);
     } catch (err) {
@@ -211,7 +246,7 @@ export default function EmailManagement() {
 
       <section className={cardClass}>
         <h2 className="mb-3 text-lg font-semibold">Company contacts</h2>
-        <p className="mb-3 text-sm text-slate-600">Use one email per row. Categories can be comma-separated. Excel import skips existing emails without changing them.</p>
+        <p className="mb-3 text-sm text-slate-600">Use one email per row. Excel import skips existing emails and selects only newly added contacts.</p>
         <div className="mb-4 flex flex-wrap items-end gap-3">
           <button type="button" className={buttonClass} disabled={busy || sending} onClick={downloadFormat}>Download Excel format</button>
           <label className="text-sm">Category for this upload<input className={inputClass} value={defaultCategory}
@@ -239,36 +274,86 @@ export default function EmailManagement() {
             onChange={event => setContact({ ...contact, category: event.target.value })} /></label>
           <div className="flex items-end"><button className={buttonClass} disabled={busy || sending}>Add / update</button></div>
         </form>
+        {editingContact && <form className="mt-4 grid gap-3 rounded border border-slate-200 p-3 md:grid-cols-5" onSubmit={event => {
+          event.preventDefault();
+          run(async () => {
+            const result = await api('editContact', editingContact);
+            setEditingContact(null);
+            await refresh();
+            await refreshContacts();
+            setNotice(`${result.message}. Existing campaign snapshots are unchanged.`);
+          });
+        }}>
+          <label className="text-sm">Email (unchanged)<input className={inputClass} value={editingContact.email} readOnly /></label>
+          <label className="text-sm">Company<input className={inputClass} value={editingContact.companyName}
+            onChange={event => setEditingContact({ ...editingContact, companyName: event.target.value })} /></label>
+          <label className="text-sm">Website<input className={inputClass} value={editingContact.website}
+            onChange={event => setEditingContact({ ...editingContact, website: event.target.value })} /></label>
+          <label className="text-sm">Categories<input className={inputClass} value={editingContact.category}
+            onChange={event => setEditingContact({ ...editingContact, category: event.target.value })} /></label>
+          <div className="flex items-end gap-2">
+            <button className={buttonClass} disabled={busy || sending}>Save changes</button>
+            <button type="button" className={buttonClass} disabled={busy || sending} onClick={() => setEditingContact(null)}>Cancel</button>
+          </div>
+          <p className="text-sm text-slate-600 md:col-span-5">To correct an email address, add it as a new contact. Existing campaigns keep their original recipient details.</p>
+        </form>}
         <div className="mt-4 grid gap-3 md:grid-cols-3">
           <label className="text-sm">Search company, email or website<input className={inputClass} value={contactSearch}
             onChange={event => setContactSearch(event.target.value)} /></label>
           <label className="text-sm">Find category<input className={inputClass} value={categorySearch}
-            onChange={event => { setCategorySearch(event.target.value); setCategory(''); setSelected(new Set()); }} /></label>
+            onChange={event => { setCategorySearch(event.target.value); setCategory(''); }} /></label>
           <label className="text-sm">Filter category<select className={inputClass} value={category}
-            onChange={event => { setCategory(event.target.value); setSelected(new Set()); }}>
+            onChange={event => setCategory(event.target.value)}>
             <option value="">All categories</option>
             {categories.map(item => <option key={item} value={item}>{item}</option>)}
           </select></label>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-slate-600">
           <button type="button" className={buttonClass} disabled={busy || sending || !contacts.length}
-            onClick={() => setSelected(current => new Set([...current, ...contacts.map(item => item.email)]))}>Select visible</button>
+            onClick={() => {
+              const next = new Set([...selected, ...contacts.map(item => item.email)]);
+              if (next.size > 2000) { setError('Select at most 2000 contacts for review and 1000 per campaign.'); return; }
+              setRecipientMode('selected');
+              setSelected(next);
+            }}>Select visible</button>
+          <button type="button" className={buttonClass} disabled={busy || sending || !contacts.some(item => item.deliveryHistory.acceptedCount)}
+            onClick={() => {
+              const next = new Set([...selected, ...contacts.filter(item => item.deliveryHistory.acceptedCount).map(item => item.email)]);
+              if (next.size > 2000) { setError('Select at most 2000 contacts for review and 1000 per campaign.'); return; }
+              setRecipientMode('selected');
+              setSelected(next);
+            }}>Select previously accepted (visible)</button>
           <button type="button" className={buttonClass} disabled={busy || sending || !selected.size}
             onClick={() => setSelected(new Set())}>Clear selection</button>
-          <span>{selected.size} selected. {contactsHasMore ? 'Showing first 1000 matches; narrow your search.' : `${contacts.length} matches shown.`}</span>
+          <label><input type="checkbox" checked={showSelectedOnly} disabled={busy || sending}
+            onChange={event => setShowSelectedOnly(event.target.checked)} /> Show selected only</label>
+          <span>{selected.size} selected across categories. {contactsHasMore ? 'Showing first 1000 matches; narrow your search.' : `${contacts.length} matches shown.`}</span>
         </div>
         <div className="mt-2 max-h-48 overflow-auto text-sm">
-          <table className="w-full text-left"><thead><tr><th>Select</th><th>Email</th><th>Company</th><th>Website</th><th>Categories</th></tr></thead>
+          <table className="w-full text-left"><thead><tr><th>Select</th><th>Email</th><th>Company</th><th>Website</th><th>Categories</th><th>History</th><th>Action</th></tr></thead>
             <tbody>{contacts.map(item => <tr key={item.email} className="border-t border-slate-100">
               <td><input type="checkbox" aria-label={`Select ${item.email}`} checked={selected.has(item.email)}
-                disabled={busy || sending} onChange={event => setSelected(current => {
-                  const next = new Set(current);
+                disabled={busy || sending} onChange={event => {
+                  if (event.target.checked && selected.size >= 2000) {
+                    setError('Select at most 2000 contacts for review and 1000 per campaign.');
+                    return;
+                  }
+                  const next = new Set(selected);
                   if (event.target.checked) next.add(item.email); else next.delete(item.email);
-                  return next;
-                })} /></td>
+                  setRecipientMode('selected');
+                  setSelected(next);
+                }} /></td>
               <td className="py-1">{item.email}</td><td>{item.companyName || '-'}</td><td>{item.website || '-'}</td>
-              <td>{(item.categories || []).join(', ') || '-'}</td></tr>)}</tbody></table>
+              <td>{(item.categories || []).join(', ') || '-'}</td>
+              <td>{item.deliveryHistory.acceptedCount} SMTP accepted{item.deliveryHistory.unconfirmedCount
+                ? `, ${item.deliveryHistory.unconfirmedCount} unconfirmed` : ''}
+                {item.deliveryHistory.lastAttemptAt ? `; last attempt ${new Date(item.deliveryHistory.lastAttemptAt).toLocaleString()}` : ''}</td>
+              <td><button type="button" className={buttonClass} disabled={busy || sending} onClick={() => setEditingContact({
+                email: item.email, companyName: item.companyName || '', website: item.website || '',
+                category: (item.categories || []).join(', '),
+              })}>Edit</button></td></tr>)}</tbody></table>
         </div>
+        <p className="mt-2 text-sm text-slate-600">SMTP accepted does not confirm inbox delivery. Check bounce messages for delivery failures.</p>
       </section>
 
       <section className={cardClass}>
@@ -304,13 +389,17 @@ export default function EmailManagement() {
         <div className="grid gap-3 md:grid-cols-3">
           <label className="text-sm">Campaign name<input className={inputClass} value={campaignName}
             placeholder="Defaults to template name" onChange={event => setCampaignName(event.target.value)} /></label>
-          <p className="self-end text-sm text-slate-600">Category: {category || 'All'}. {selected.size
-            ? `${selected.size} selected contacts will be used.`
-            : 'No selection: all contacts in this category will be used.'} Maximum 1,000 per campaign.</p>
-          <div className="flex items-end"><button type="button" className={buttonClass} disabled={busy || sending}
+          <label className="text-sm">Recipients<select className={inputClass} value={recipientMode} disabled={busy || sending}
+            onChange={event => setRecipientMode(event.target.value)}>
+            <option value="selected">Selected contacts ({selected.size})</option>
+            <option value="category">All contacts in {category || 'all categories'}</option>
+          </select><span className="text-slate-600">Maximum 1,000 per campaign.</span></label>
+          <div className="flex items-end"><button type="button" className={buttonClass}
+            disabled={busy || sending || (recipientMode === 'selected' && !selected.size)}
             onClick={() => run(async () => {
-              const result = await api('createCampaign', { ...draft, name: campaignName || draft.name, category,
-                ...(selected.size ? { emails: [...selected] } : {}) });
+              const result = await api('createCampaign', { ...draft, name: campaignName || draft.name,
+                category: recipientMode === 'selected' ? '' : category,
+                ...(recipientMode === 'selected' ? { emails: [...selected] } : {}) });
               await refresh();
               await refreshCampaign(result.id);
               setNotice(`Campaign created with ${result.count} recipients. Review it before sending.`);
@@ -328,7 +417,7 @@ export default function EmailManagement() {
           <p className="text-sm"><strong>{campaignData.campaign.name}</strong> — {campaignData.campaign.category || 'All categories'}:
             {' '}{sentCount} accepted, {pending.length} pending, {unresolvedCount} unconfirmed / in progress.</p>
           <p className="text-sm text-slate-600">Sent means the SMTP server accepted the email, not that it reached the inbox.
-            Keep this page open while sending. Pausing or reopening resumes only untouched recipients.
+            Emails are spaced at least 10 seconds apart. Keep this page open while sending. Pausing or reopening resumes only untouched recipients.
             Unconfirmed or in-progress emails are never automatically resent; check your mail server first.</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={buttonClass} disabled={busy || sending || !pending.length} onClick={sendPending}>Send pending</button>

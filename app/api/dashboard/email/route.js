@@ -69,6 +69,66 @@ async function getCampaign(db, campaignId) {
   return campaign;
 }
 
+async function reserveSendSlot(db) {
+  const control = db.collection('email_send_control');
+  try {
+    await control.updateOne({ _id: 'smtp' },
+      { $setOnInsert: { nextAllowedAt: new Date(0) } }, { upsert: true });
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+  }
+  const slot = await control.findOneAndUpdate(
+    { _id: 'smtp', $expr: { $lte: ['$nextAllowedAt', '$$NOW'] } },
+    [{ $set: { nextAllowedAt: { $add: ['$$NOW', 10000] } } }],
+    { returnDocument: 'after' }
+  );
+  return !!slot;
+}
+
+function contactFilter(search, category) {
+  if (typeof search !== 'string' || typeof category !== 'string' || search.length > 200 || category.length > 100) {
+    throw new RequestError('Invalid search');
+  }
+  const filter = {};
+  if (category) filter.categories = category;
+  if (search.trim()) {
+    const pattern = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    filter.$or = ['email', 'companyName', 'website'].map(field => ({ [field]: { $regex: pattern, $options: 'i' } }));
+  }
+  return filter;
+}
+
+async function listContacts(db, filter) {
+  const contacts = await db.collection('email_contacts').find(filter).sort({ email: 1 }).limit(1001).toArray();
+  const visibleContacts = contacts.slice(0, 1000);
+  const deliveries = db.collection('email_deliveries');
+  let history = [];
+  if (visibleContacts.length) {
+    await deliveries.createIndex({ email: 1 });
+    history = await deliveries.aggregate([
+      { $match: { email: { $in: visibleContacts.map(contact => contact.email) } } },
+      { $group: {
+        _id: '$email',
+        acceptedCount: { $sum: { $cond: [{ $eq: ['$status', 'sent'] }, 1, 0] } },
+        unconfirmedCount: { $sum: { $cond: [{ $in: ['$status', ['sending', 'uncertain']] }, 1, 0] } },
+        lastAttemptAt: { $max: '$updatedAt' },
+      } },
+    ]).toArray();
+  }
+  const historyByEmail = new Map(history.map(item => [item._id, item]));
+  return {
+    contacts: visibleContacts.map(contact => {
+      const item = historyByEmail.get(contact.email);
+      return { ...contact, deliveryHistory: {
+        acceptedCount: item?.acceptedCount || 0,
+        unconfirmedCount: item?.unconfirmedCount || 0,
+        lastAttemptAt: item?.lastAttemptAt || null,
+      } };
+    }),
+    hasMore: contacts.length > 1000,
+  };
+}
+
 export async function GET(request) {
   try {
     const db = await authorize(request);
@@ -88,17 +148,8 @@ export async function GET(request) {
       }, { headers: { 'Cache-Control': 'no-store' } });
     }
     if (action === 'contacts') {
-      const search = (searchParams.get('search') || '').trim();
-      const category = searchParams.get('category') || '';
-      if (search.length > 200 || category.length > 100) throw new RequestError('Search is too long');
-      const filter = {};
-      if (category) filter.categories = category;
-      if (search) {
-        const pattern = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        filter.$or = ['email', 'companyName', 'website'].map(field => ({ [field]: { $regex: pattern, $options: 'i' } }));
-      }
-      const contacts = await db.collection('email_contacts').find(filter).sort({ email: 1 }).limit(1001).toArray();
-      return NextResponse.json({ contacts: contacts.slice(0, 1000), hasMore: contacts.length > 1000 },
+      const filter = contactFilter(searchParams.get('search') || '', searchParams.get('category') || '');
+      return NextResponse.json(await listContacts(db, filter),
         { headers: { 'Cache-Control': 'no-store' } });
     }
     if (action === 'campaign') {
@@ -126,6 +177,12 @@ export async function POST(request) {
     try { data = JSON.parse(raw); } catch { throw new RequestError('Invalid JSON'); }
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new RequestError('Invalid request');
 
+    if (data.action === 'selectedContacts') {
+      if (!Array.isArray(data.emails) || data.emails.length > 2000) throw new RequestError('Invalid contact selection');
+      const filter = contactFilter(data.search || '', data.category || '');
+      filter._id = { $in: inputError(() => [...new Set(data.emails.map(normalizeEmail))]) };
+      return NextResponse.json(await listContacts(db, filter), { headers: { 'Cache-Control': 'no-store' } });
+    }
     if (data.action === 'settings') {
       const email = inputError(() => normalizeEmail(data.email));
       const existing = await db.collection('email_settings').findOne({ _id: 'smtp' });
@@ -166,9 +223,23 @@ export async function POST(request) {
         } };
       });
       const result = await db.collection('email_contacts').bulkWrite(operations, { ordered: true });
+      const newEmails = Object.values(result.upsertedIds);
       return NextResponse.json({ message: `Processed ${contacts.length} unique contacts`,
         imported: contacts.length, added: result.upsertedCount,
-        skipped: data.updateExisting ? 0 : data.contacts.length - result.upsertedCount });
+        skipped: data.updateExisting ? 0 : data.contacts.length - result.upsertedCount,
+        newEmails });
+    }
+    if (data.action === 'editContact') {
+      const originalEmail = inputError(() => normalizeEmail(data.email));
+      const [contact] = inputError(() => normalizeContacts([{
+        email: originalEmail, companyName: data.companyName, website: data.website, category: data.category,
+      }]));
+      const result = await db.collection('email_contacts').updateOne({ _id: originalEmail }, {
+        $set: { companyName: contact.companyName, website: contact.website,
+          categories: contact.categories, updatedAt: new Date() },
+      });
+      if (!result.matchedCount) throw new RequestError('Contact not found', 404);
+      return NextResponse.json({ message: 'Contact updated' });
     }
     if (data.action === 'template') {
       const template = inputError(() => validateTemplate(data));
@@ -261,6 +332,13 @@ export async function POST(request) {
       const password = decryptPassword(settings.password);
       const deliveryId = `${campaign._id.toString()}:${email}`;
       const deliveries = db.collection('email_deliveries');
+      if (await deliveries.findOne({ _id: deliveryId })) {
+        return NextResponse.json({ status: 'already-attempted' }, { status: 409 });
+      }
+      if (!await reserveSendSlot(db)) {
+        return NextResponse.json({ error: 'Please wait before sending the next email' },
+          { status: 429, headers: { 'Retry-After': '10' } });
+      }
       try {
         await deliveries.insertOne({ _id: deliveryId, campaignId: campaign._id.toString(),
           email, status: 'sending', updatedAt: new Date() });

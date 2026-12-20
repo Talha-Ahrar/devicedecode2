@@ -64,25 +64,35 @@ Losing or changing it makes saved passwords unreadable; save the password again
 after a key change. SMTP uses TLS, with implicit TLS on port 465 and STARTTLS on
 other ports. Same-origin checks use the request `Host` or the configured
 `NEXT_PUBLIC_SITE_URL` origin when a reverse proxy forwards an internal host.
-The MongoDB user must also be able to create the campaign delivery index.
+The MongoDB user must also be able to create campaign delivery indexes.
 
 In the admin menu, save the sender email and password, download the Excel format,
 and upload the first sheet. Columns are Email, Company Name, Website, and
 Category; multiple categories may be comma-separated, and a default category
 can also be applied to an upload. Up to 2,000 rows can be imported at a time.
 Emails are deduplicated case-insensitively; an Excel import skips existing
-addresses without changing them. Contacts can also be added or updated manually.
+addresses without changing them and selects only newly added contacts. The
+selected-only filter displays that selection; turn it off to browse all contacts
+and optionally select previously accepted addresses. The contact list shows
+SMTP acceptance and unconfirmed counts across campaigns, not inbox delivery.
+Contacts can also be added manually or edited. Editing replaces company,
+website, and categories for future campaigns; add a new contact to correct an
+email address. Existing campaign snapshots and delivery history stay unchanged.
 
 Save named plain-text templates with `{{companyName}}`, `{{website}}`, and
 `{{email}}` placeholders. Search contacts and categories and optionally select
 recipients, then create a campaign and review it before selecting Send pending.
-Without a selection, the campaign uses all contacts in the chosen category (or
-all contacts). A campaign can contain up to 1,000 recipients. Keep the page open
-while sending; pause or reopen the campaign to continue. Add selected contacts,
+Selected contacts can span categories; to send to everyone in a category, choose
+that option explicitly. A campaign can contain up to 1,000 recipients. Keep the
+page open while sending; pause or reopen the campaign to continue. Sends are
+paced by at least 10 seconds, with a shared MongoDB-backed limit across campaigns
+and app instances. Add selected contacts,
 or contacts newly added since campaign creation, without resetting previous
 delivery records. Create a new campaign with selected recipients for an
 intentional resend. Each campaign records a single attempt per email, even across
 concurrent requests. "Sent" means accepted by SMTP, not necessarily delivered.
+Slowing the send rate does not prevent invalid-address bounces or guarantee
+delivery; inspect bounce messages from the mail provider.
 If an outcome is uncertain, it is not automatically retried. After verifying
 with the mail server that an uncertain message was not sent, an admin can
 explicitly mark that recipient pending for retry. An in-progress record cannot

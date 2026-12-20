@@ -13,14 +13,14 @@ const env = {
   NEXT_PUBLIC_SITE_URL: 'https://www.example.com',
 };
 
-function load(path, imports = {}) {
+function load(path, imports = {}, globals = {}) {
   const source = ts.transpileModule(fs.readFileSync(path, 'utf8'), {
     fileName: path.endsWith('EmailManagement.js') ? 'EmailManagement.jsx' : path,
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const exports = {};
   vm.runInNewContext(source, {
-    exports, Buffer, URL, Date, console, process: { env },
+    exports, Buffer, URL, Date, console, process: { env }, ...globals,
     require(name) {
       if (name in imports) return imports[name];
       if (name === 'node:crypto') return crypto;
@@ -70,6 +70,8 @@ function setup(sendMail) {
     website: 'https://acme.example/', categories: ['Airbuds'], createdAt: new Date(0),
   }]]);
   const deliveries = new Map();
+  let now = Date.now();
+  let nextAllowedAt = 0;
   const settings = { email: 'sender@example.com', password: helpers.encryptPassword('secret') };
   const db = {
     collection(name) {
@@ -106,13 +108,31 @@ function setup(sendMail) {
         },
         async bulkWrite(operations) {
           let upsertedCount = 0;
-          for (const { updateOne } of operations) {
+          const upsertedIds = {};
+          for (const [index, { updateOne }] of operations.entries()) {
             if (!contacts.has(updateOne.filter._id)) {
               contacts.set(updateOne.filter._id, { _id: updateOne.filter._id, ...updateOne.update.$setOnInsert });
+              upsertedIds[index] = updateOne.filter._id;
               upsertedCount++;
             }
           }
-          return { upsertedCount };
+          return { upsertedCount, upsertedIds };
+        },
+        async updateOne(query, update) {
+          const item = contacts.get(query._id);
+          if (!item) return { matchedCount: 0 };
+          Object.assign(item, update.$set);
+          return { matchedCount: 1 };
+        },
+      };
+      if (name === 'email_send_control') return {
+        async updateOne() {},
+        async findOneAndUpdate(query, pipeline) {
+          assert.equal(query.$expr.$lte[1], '$$NOW');
+          assert.equal(pipeline[0].$set.nextAllowedAt.$add[1], 10000);
+          if (now < nextAllowedAt) return null;
+          nextAllowedAt = now + 10000;
+          return { nextAllowedAt: new Date(nextAllowedAt) };
         },
       };
       if (name === 'email_settings') return {
@@ -121,8 +141,24 @@ function setup(sendMail) {
       };
       if (name === 'email_deliveries') return {
         async createIndex() {},
+        async findOne(query) { return deliveries.get(query._id) || null; },
         find(filter) {
           return { toArray: async () => [...deliveries.values()].filter(item => item.campaignId === filter.campaignId) };
+        },
+        aggregate(pipeline) {
+          const emails = pipeline[0].$match.email.$in;
+          const results = new Map();
+          for (const item of deliveries.values()) {
+            if (!emails.includes(item.email)) continue;
+            const result = results.get(item.email) || {
+              _id: item.email, acceptedCount: 0, unconfirmedCount: 0, lastAttemptAt: null,
+            };
+            if (item.status === 'sent') result.acceptedCount++;
+            if (['sending', 'uncertain'].includes(item.status)) result.unconfirmedCount++;
+            if (!result.lastAttemptAt || item.updatedAt > result.lastAttemptAt) result.lastAttemptAt = item.updatedAt;
+            results.set(item.email, result);
+          }
+          return { toArray: async () => [...results.values()] };
         },
         async insertOne(doc) {
           if (deliveries.has(doc._id)) { const error = new Error('duplicate'); error.code = 11000; throw error; }
@@ -144,7 +180,9 @@ function setup(sendMail) {
       throw new Error(`Unexpected collection: ${name}`);
     },
   };
-  const NextResponse = { json: (body, options = {}) => ({ body, status: options.status || 200 }) };
+  const NextResponse = { json: (body, options = {}) => ({
+    body, status: options.status || 200, headers: new Headers(options.headers),
+  }) };
   let user = { role: 'admin', userId: new ObjectId().toString() };
   const route = load('app/api/dashboard/email/route.js', {
     'next/server': { NextResponse }, mongodb: { ObjectId },
@@ -165,7 +203,7 @@ function setup(sendMail) {
     };
   }
   return { route, campaignId: campaignId.toString(), campaigns, contacts, deliveries, settings,
-    request, setUser: value => { user = value; } };
+    request, advance: ms => { now += ms; }, setUser: value => { user = value; } };
 }
 
 test('concurrent sends claim the recipient once and render company fields', async () => {
@@ -258,6 +296,7 @@ test('import skips existing addresses, and a campaign targets only selected cont
   assert.equal(imported.status, 200);
   assert.equal(imported.body.added, 1);
   assert.equal(imported.body.skipped, 2);
+  assert.deepEqual(Array.from(imported.body.newEmails), ['new@example.com']);
   assert.equal(app.contacts.get('a@example.com').companyName, 'Acme');
   assert.deepEqual(app.contacts.get('a@example.com').categories, ['Airbuds']);
   const created = await app.route.POST(app.request({
@@ -288,6 +327,55 @@ test('sync adds only new matching contacts and keeps previously selected recipie
   assert.equal(result.body.added, 1);
   const emails = app.campaigns.get(app.campaignId).recipients.map(item => item.email);
   assert.deepEqual(Array.from(emails), ['a@example.com', 'new@example.com']);
+});
+
+test('contact edits replace fields without changing the address or campaign snapshot', async () => {
+  const app = setup(async () => ({ accepted: [], rejected: [] }));
+  const response = await app.route.POST(app.request({
+    action: 'editContact', email: 'A@example.com', companyName: 'Updated', website: '', category: '',
+  }));
+  assert.equal(response.status, 200);
+  const contact = app.contacts.get('a@example.com');
+  assert.equal(contact.companyName, 'Updated');
+  assert.equal(contact.website, '');
+  assert.equal(contact.categories.length, 0);
+  assert.equal(app.campaigns.get(app.campaignId).recipients[0].companyName, 'Acme');
+  assert.equal((await app.route.POST(app.request({
+    action: 'editContact', email: 'missing@example.com', companyName: '', website: '', category: '',
+  }))).status, 404);
+});
+
+test('contact review distinguishes SMTP acceptance from unconfirmed attempts', async () => {
+  const app = setup(async () => ({ accepted: [], rejected: [] }));
+  app.deliveries.set('one', { email: 'a@example.com', status: 'sent', updatedAt: new Date(1) });
+  app.deliveries.set('two', { email: 'a@example.com', status: 'uncertain', updatedAt: new Date(2) });
+  const response = await app.route.POST(app.request({
+    action: 'selectedContacts', emails: ['A@example.com'], search: '', category: '',
+  }));
+  assert.equal(response.status, 200);
+  assert.equal(response.body.contacts.length, 1);
+  assert.equal(response.body.contacts[0].deliveryHistory.acceptedCount, 1);
+  assert.equal(response.body.contacts[0].deliveryHistory.unconfirmedCount, 1);
+});
+
+test('server spaces different campaigns by ten seconds without claiming blocked deliveries', async () => {
+  let sends = 0;
+  const app = setup(async () => { sends++; return { accepted: ['a@example.com'], rejected: [] }; });
+  const secondId = new ObjectId().toString();
+  app.campaigns.set(secondId, { ...app.campaigns.get(app.campaignId), _id: new ObjectId(secondId) });
+  const first = { action: 'send', id: app.campaignId, email: 'a@example.com' };
+  const second = { ...first, id: secondId };
+  assert.equal((await app.route.POST(app.request(first))).status, 200);
+  let blocked = await app.route.POST(app.request(second));
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get('Retry-After'), '10');
+  assert.equal(app.deliveries.size, 1);
+  app.advance(9999);
+  blocked = await app.route.POST(app.request(second));
+  assert.equal(blocked.status, 429);
+  app.advance(1);
+  assert.equal((await app.route.POST(app.request(second))).status, 200);
+  assert.equal(sends, 2);
 });
 
 test('contact search filters by category and treats search text literally', async () => {
@@ -326,5 +414,154 @@ test('admin email screen renders search, account, template and campaign controls
   const html = renderToStaticMarkup(React.createElement(component));
   for (const label of ['Sending account', 'Download Excel format', 'Find category', 'Message templates', 'Create campaign']) {
     assert.ok(html.includes(label), `Missing ${label}`);
+  }
+});
+
+test('client delay waits ten seconds and can be paused', async () => {
+  const React = require('react');
+  const { waitBetweenEmails } = load('app/admin/EmailManagement.js', {
+    react: React, 'react/jsx-runtime': require('react/jsx-runtime'),
+  });
+  let elapsed = 0;
+  assert.equal(await waitBetweenEmails(() => false, 10, async ms => { elapsed += ms; }), true);
+  assert.equal(elapsed, 10000);
+  elapsed = 0;
+  assert.equal(await waitBetweenEmails(() => elapsed >= 2000, 10, async ms => { elapsed += ms; }), false);
+  assert.equal(elapsed, 2000);
+});
+
+test('campaign UI waits and retries server pacing without duplicating accepted recipients', async () => {
+  const state = [];
+  state[16] = {
+    campaign: { _id: 'campaign', name: 'Test', category: '', recipients: [
+      { email: 'a@example.com', companyName: 'A' },
+      { email: 'b@example.com', companyName: 'B' },
+    ] },
+    deliveries: [],
+  };
+  const refs = [];
+  let stateIndex = 0;
+  let refIndex = 0;
+  let elapsed = 0;
+  const sends = [];
+  const React = {
+    useState(initial) {
+      const index = stateIndex++;
+      if (!(index in state)) state[index] = typeof initial === 'function' ? initial() : initial;
+      return [state[index], value => { state[index] = typeof value === 'function' ? value(state[index]) : value; }];
+    },
+    useRef(initial) {
+      const index = refIndex++;
+      if (!(index in refs)) refs[index] = { current: initial };
+      return refs[index];
+    },
+    useEffect() {}, useMemo: fn => fn(), useCallback: fn => fn,
+  };
+  const jsx = (type, props) => ({ type, props });
+  const fetch = async (url, options) => {
+    if (options.method === 'POST') {
+      const body = JSON.parse(options.body);
+      sends.push(body.email);
+      if (body.email === 'b@example.com' && sends.filter(email => email === body.email).length === 1) {
+        return { ok: false, status: 429, headers: new Headers({ 'Retry-After': '10' }),
+          json: async () => ({ error: 'Please wait' }) };
+      }
+      return { ok: true, headers: new Headers(), json: async () => ({ status: 'sent' }) };
+    }
+    return { ok: true, headers: new Headers(), json: async () => ({
+      campaign: state[16].campaign,
+      deliveries: [{ email: 'a@example.com', status: 'sent' }, { email: 'b@example.com', status: 'sent' }],
+    }) };
+  };
+  const component = load('app/admin/EmailManagement.js', {
+    react: React, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: Symbol('Fragment') },
+  }, {
+    fetch, window: { confirm: () => true },
+    setTimeout: (callback, ms) => { elapsed += ms; queueMicrotask(callback); },
+  }).default;
+  const tree = component();
+  const button = findElement(tree, item => item.type === 'button' && item.props.children === 'Send pending');
+  await button.props.onClick();
+  assert.deepEqual(sends, ['a@example.com', 'b@example.com', 'b@example.com']);
+  assert.equal(elapsed, 20000);
+});
+
+function findElement(node, predicate) {
+  if (!node || typeof node !== 'object') return undefined;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElement(child, predicate);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (predicate(node)) return node;
+  return findElement(node.props?.children, predicate);
+}
+
+test('upload replaces previous selection with only newly inserted emails', async () => {
+  for (const newEmails of [['new@example.com'], []]) {
+    const state = [];
+    state[5] = new Set(['old@example.com']);
+    const refs = [];
+    let stateIndex = 0;
+    let refIndex = 0;
+    let created;
+    const React = {
+      useState(initial) {
+        const index = stateIndex++;
+        if (!(index in state)) state[index] = typeof initial === 'function' ? initial() : initial;
+        return [state[index], value => { state[index] = typeof value === 'function' ? value(state[index]) : value; }];
+      },
+      useRef(initial) {
+        const index = refIndex++;
+        if (!(index in refs)) refs[index] = { current: initial };
+        return refs[index];
+      },
+      useEffect() {},
+      useMemo: fn => fn(),
+      useCallback: fn => fn,
+    };
+    const jsx = (type, props) => ({ type, props });
+    const response = body => ({ ok: true, json: async () => body, headers: new Headers() });
+    const fetch = async (url, options) => {
+      if (options.method === 'POST') {
+        const body = JSON.parse(options.body);
+        if (body.action === 'contacts') return response({ added: newEmails.length, skipped: 1, newEmails });
+        if (body.action === 'createCampaign') {
+          created = body;
+          return response({ id: 'campaign', count: newEmails.length });
+        }
+        throw new Error(`Unexpected action: ${body.action}`);
+      }
+      if (url.includes('action=overview')) return response({ settings: {}, categories: [], templates: [], campaigns: [] });
+      if (url.includes('action=campaign')) return response({ campaign: { _id: 'campaign', recipients: [] }, deliveries: [] });
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+    const component = load('app/admin/EmailManagement.js', {
+      react: React, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: Symbol('Fragment') },
+      xlsx: { read: () => ({ SheetNames: ['Contacts'], Sheets: { Contacts: {} } }),
+        utils: { sheet_to_json: () => [{ Email: 'new@example.com' }, { Email: 'old@example.com' }] } },
+    }, { fetch }).default;
+    function render() { stateIndex = 0; refIndex = 0; return component(); }
+    let tree = render();
+    const file = findElement(tree, item => item.type === 'input' && item.props.type === 'file');
+    await file.props.onChange({ target: { files: [{ size: 10, arrayBuffer: async () => new ArrayBuffer(0) }], value: 'file' } });
+    tree = render();
+    const filter = findElement(tree, item => item.type === 'input' && item.props.type === 'checkbox' &&
+      item.props.checked === true);
+    assert.ok(filter, 'uploaded selection should be shown');
+    const categoryLabel = findElement(tree, item => item.type === 'label' &&
+      Array.isArray(item.props.children) && item.props.children[0] === 'Find category');
+    const categoryInput = findElement(categoryLabel, item => item.type === 'input');
+    categoryInput.props.onChange({ target: { value: 'another category' } });
+    tree = render();
+    const button = findElement(tree, item => item.type === 'button' && item.props.children === 'Create campaign');
+    assert.equal(button.props.disabled, newEmails.length === 0);
+    if (newEmails.length) {
+      await button.props.onClick();
+      assert.deepEqual(created.emails, ['new@example.com']);
+      assert.equal(created.category, '');
+    }
   }
 });
