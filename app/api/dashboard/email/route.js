@@ -98,7 +98,41 @@ function contactFilter(search, category) {
   return filter;
 }
 
-async function listContacts(db, filter) {
+async function listContacts(db, filter, historyFilter = '') {
+  const historyMatches = {
+    'no-attempts': { 'deliveryHistory.attemptCount': 0 },
+    once: { 'deliveryHistory.acceptedCount': 1 },
+    multiple: { 'deliveryHistory.acceptedCount': { $gte: 2 } },
+    unconfirmed: { 'deliveryHistory.unconfirmedCount': { $gte: 1 } },
+  };
+  if (typeof historyFilter !== 'string' || (historyFilter && !Object.hasOwn(historyMatches, historyFilter))) {
+    throw new RequestError('Invalid history filter');
+  }
+  if (historyFilter) {
+    await db.collection('email_deliveries').createIndex({ email: 1 });
+    const contacts = await db.collection('email_contacts').aggregate([
+      { $match: filter },
+      { $sort: { email: 1 } },
+      { $lookup: {
+        from: 'email_deliveries', localField: 'email', foreignField: 'email',
+        pipeline: [{ $group: {
+          _id: null,
+          attemptCount: { $sum: 1 },
+          acceptedCount: { $sum: { $cond: [{ $eq: ['$status', 'sent'] }, 1, 0] } },
+          unconfirmedCount: { $sum: { $cond: [{ $in: ['$status', ['sending', 'uncertain']] }, 1, 0] } },
+          lastAttemptAt: { $max: '$updatedAt' },
+        } }],
+        as: 'deliveryHistory',
+      } },
+      { $set: { deliveryHistory: { $ifNull: [
+        { $arrayElemAt: ['$deliveryHistory', 0] },
+        { attemptCount: 0, acceptedCount: 0, unconfirmedCount: 0, lastAttemptAt: null },
+      ] } } },
+      { $match: historyMatches[historyFilter] },
+      { $limit: 1001 },
+    ]).toArray();
+    return { contacts: contacts.slice(0, 1000), hasMore: contacts.length > 1000 };
+  }
   const contacts = await db.collection('email_contacts').find(filter).sort({ email: 1 }).limit(1001).toArray();
   const visibleContacts = contacts.slice(0, 1000);
   const deliveries = db.collection('email_deliveries');
@@ -149,7 +183,7 @@ export async function GET(request) {
     }
     if (action === 'contacts') {
       const filter = contactFilter(searchParams.get('search') || '', searchParams.get('category') || '');
-      return NextResponse.json(await listContacts(db, filter),
+      return NextResponse.json(await listContacts(db, filter, searchParams.get('history') || ''),
         { headers: { 'Cache-Control': 'no-store' } });
     }
     if (action === 'contactHistory') {
@@ -211,7 +245,7 @@ export async function POST(request) {
       if (!Array.isArray(data.emails) || data.emails.length > 2000) throw new RequestError('Invalid contact selection');
       const filter = contactFilter(data.search || '', data.category || '');
       filter._id = { $in: inputError(() => [...new Set(data.emails.map(normalizeEmail))]) };
-      return NextResponse.json(await listContacts(db, filter), { headers: { 'Cache-Control': 'no-store' } });
+      return NextResponse.json(await listContacts(db, filter, data.history ?? ''), { headers: { 'Cache-Control': 'no-store' } });
     }
     if (data.action === 'settings') {
       const email = inputError(() => normalizeEmail(data.email));

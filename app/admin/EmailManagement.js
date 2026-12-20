@@ -64,6 +64,7 @@ export default function EmailManagement() {
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [contactHistory, setContactHistory] = useState(null);
+  const [historyFilter, setHistoryFilter] = useState('');
   const pause = useRef(false);
   const contactsRequest = useRef(0);
 
@@ -82,13 +83,21 @@ export default function EmailManagement() {
   const refreshContacts = useCallback(async (search = contactSearch, selectedCategory = category) => {
     const requestId = ++contactsRequest.current;
     const data = showSelectedOnly
-      ? await api('selectedContacts', { emails: [...selected], search, category: selectedCategory })
-      : await api(`contacts&search=${encodeURIComponent(search)}&category=${encodeURIComponent(selectedCategory)}`);
+      ? await api('selectedContacts', { emails: [...selected], search, category: selectedCategory, history: historyFilter })
+      : await api(`contacts&search=${encodeURIComponent(search)}&category=${encodeURIComponent(selectedCategory)}&history=${encodeURIComponent(historyFilter)}`);
     if (requestId === contactsRequest.current) {
       setContacts(data.contacts);
       setContactsHasMore(data.hasMore);
     }
-  }, [contactSearch, category, selected, showSelectedOnly]);
+  }, [contactSearch, category, selected, showSelectedOnly, historyFilter]);
+  const latestRefreshContacts = useRef(refreshContacts);
+  latestRefreshContacts.current = refreshContacts;
+
+  function clearVisibleContacts() {
+    contactsRequest.current++;
+    setContacts([]);
+    setContactsHasMore(false);
+  }
 
   useEffect(() => {
     refresh().then(data => setSender({ email: data.settings.email || '', password: '' }))
@@ -158,6 +167,8 @@ export default function EmailManagement() {
       setCategory('');
       setCategorySearch('');
       setContactSearch('');
+      setHistoryFilter('');
+      clearVisibleContacts();
       await refresh();
       setNotice(`${result.added} new contacts added and selected; ${result.skipped} duplicate rows skipped without changes.${result.added > 1000 ? ' Select at most 1000 contacts per campaign.' : ''}`);
     });
@@ -210,7 +221,12 @@ export default function EmailManagement() {
     } catch (err) {
       setError(`${err.message} Sending stopped; check campaign status before continuing.`);
     } finally {
-      try { await refreshCampaign(id); } catch (err) { setError(`Could not refresh campaign: ${err.message}`); }
+      try { await refreshCampaign(id); } catch (err) {
+        setError(current => `${current ? `${current} ` : ''}Could not refresh campaign: ${err.message}`);
+      }
+      try { await latestRefreshContacts.current(); } catch (err) {
+        setError(current => `${current ? `${current} ` : ''}Could not refresh contacts: ${err.message}`);
+      }
       setSending(false);
     }
   }
@@ -298,15 +314,27 @@ export default function EmailManagement() {
           </div>
           <p className="text-sm text-slate-600 md:col-span-5">To correct an email address, add it as a new contact. Existing campaigns keep their original recipient details.</p>
         </form>}
-        <div className="mt-4 grid gap-3 md:grid-cols-3">
+        <div className="mt-4 grid gap-3 md:grid-cols-4">
           <label className="text-sm">Search company, email or website<input className={inputClass} value={contactSearch}
-            onChange={event => setContactSearch(event.target.value)} /></label>
+            onChange={event => { clearVisibleContacts(); setContactSearch(event.target.value); }} /></label>
           <label className="text-sm">Find category<input className={inputClass} value={categorySearch}
-            onChange={event => { setCategorySearch(event.target.value); setCategory(''); }} /></label>
+            onChange={event => { if (category) clearVisibleContacts(); setCategorySearch(event.target.value); setCategory(''); }} /></label>
           <label className="text-sm">Filter category<select className={inputClass} value={category}
-            onChange={event => setCategory(event.target.value)}>
+            onChange={event => { clearVisibleContacts(); setCategory(event.target.value); }}>
             <option value="">All categories</option>
             {categories.map(item => <option key={item} value={item}>{item}</option>)}
+          </select></label>
+          <label className="text-sm">Filter email history<select className={inputClass} value={historyFilter}
+            onChange={event => {
+              clearVisibleContacts();
+              setHistoryFilter(event.target.value);
+              setShowSelectedOnly(false);
+            }}>
+            <option value="">All contacts</option>
+            <option value="no-attempts">No recorded attempts</option>
+            <option value="once">Exactly 1 SMTP accepted</option>
+            <option value="multiple">2 or more SMTP accepted</option>
+            <option value="unconfirmed">Unconfirmed attempts</option>
           </select></label>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-slate-600">
@@ -317,6 +345,11 @@ export default function EmailManagement() {
               setRecipientMode('selected');
               setSelected(next);
             }}>Select visible</button>
+          <button type="button" className={buttonClass} disabled={busy || sending || !contacts.length}
+            onClick={() => {
+              setRecipientMode('selected');
+              setSelected(new Set(contacts.map(item => item.email)));
+            }}>Select only visible</button>
           <button type="button" className={buttonClass} disabled={busy || sending || !contacts.some(item => item.deliveryHistory.acceptedCount)}
             onClick={() => {
               const next = new Set([...selected, ...contacts.filter(item => item.deliveryHistory.acceptedCount).map(item => item.email)]);
@@ -327,7 +360,7 @@ export default function EmailManagement() {
           <button type="button" className={buttonClass} disabled={busy || sending || !selected.size}
             onClick={() => setSelected(new Set())}>Clear selection</button>
           <label><input type="checkbox" checked={showSelectedOnly} disabled={busy || sending}
-            onChange={event => setShowSelectedOnly(event.target.checked)} /> Show selected only</label>
+            onChange={event => { clearVisibleContacts(); setShowSelectedOnly(event.target.checked); }} /> Show selected only</label>
           <span>{selected.size} selected across categories. {contactsHasMore ? 'Showing first 1000 matches; narrow your search.' : `${contacts.length} matches shown.`}</span>
         </div>
         <div className="mt-2 max-h-48 overflow-auto text-sm">
@@ -361,7 +394,8 @@ export default function EmailManagement() {
                 })}>View history</button>
               </td></tr>)}</tbody></table>
         </div>
-        <p className="mt-2 text-sm text-slate-600">SMTP accepted does not confirm inbox delivery. Check bounce messages for delivery failures.</p>
+        <p className="mt-2 text-sm text-slate-600">Select only visible replaces the previous selection. Filters use retained app records;
+          unconfirmed attempts are excluded from No recorded attempts. SMTP accepted does not confirm inbox delivery. Check bounce messages for delivery failures.</p>
         {contactHistory && <div className="mt-4 space-y-3 rounded border border-slate-200 p-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-semibold">History: {contactHistory.email}</h3>

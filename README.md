@@ -75,6 +75,12 @@ addresses without changing them and selects only newly added contacts. The
 selected-only filter displays that selection; turn it off to browse all contacts
 and optionally select previously accepted addresses. The contact list shows
 SMTP acceptance and unconfirmed counts across campaigns, not inbox delivery.
+Filter email history for contacts with no recorded attempts, exactly one or at
+least two SMTP acceptances, or unconfirmed attempts. Filters apply across all
+matching contacts before the 1,000-result display limit and can be combined with
+search and category. Select only visible replaces the previous selection; use
+selected contacts when creating a campaign. The no-attempts filter excludes
+unconfirmed attempts, but cannot account for external sends or deleted records.
 Use View history on a contact to inspect the latest 100 recorded attempts,
 including the personalized subject and message saved with each campaign. A
 missing snapshot is reported as unavailable; records removed by an explicit

@@ -70,6 +70,16 @@ function setup(sendMail) {
     website: 'https://acme.example/', categories: ['Airbuds'], createdAt: new Date(0),
   }]]);
   const deliveries = new Map();
+  function matchingContacts(filter) {
+    return [...contacts.values()].filter(item =>
+      (!filter.categories || item.categories.includes(filter.categories)) &&
+      (!filter._id || filter._id.$in.includes(item._id)) &&
+      (!filter.createdAt || item.createdAt >= filter.createdAt.$gte) &&
+      (!filter.$or || filter.$or.some(condition => {
+        const [field, regex] = Object.entries(condition)[0];
+        return new RegExp(regex.$regex, regex.$options).test(item[field] || '');
+      })));
+  }
   let now = Date.now();
   let nextAllowedAt = 0;
   const settings = { email: 'sender@example.com', password: helpers.encryptPassword('secret') };
@@ -96,19 +106,32 @@ function setup(sendMail) {
       };
       if (name === 'email_contacts') return {
         find(filter) {
-          let items = [...contacts.values()].filter(item =>
-            (!filter.categories || item.categories.includes(filter.categories)) &&
-            (!filter._id || filter._id.$in.includes(item._id)) &&
-            (!filter.createdAt || item.createdAt >= filter.createdAt.$gte) &&
-            (!filter.$or || filter.$or.some(condition => {
-              const [field, regex] = Object.entries(condition)[0];
-              return new RegExp(regex.$regex, regex.$options).test(item[field] || '');
-            })));
+          let items = matchingContacts(filter);
           return {
             limit(count) { items = items.slice(0, count); return this; },
             sort() { return this; },
             async toArray() { return items; },
           };
+        },
+        aggregate(pipeline) {
+          assert.equal(pipeline[2].$lookup.from, 'email_deliveries');
+          assert.equal(pipeline[2].$lookup.localField, 'email');
+          assert.equal(pipeline[2].$lookup.foreignField, 'email');
+          assert.equal(pipeline[2].$lookup.pipeline[0].$group.attemptCount.$sum, 1);
+          const [field, condition] = Object.entries(pipeline[4].$match)[0];
+          const key = field.split('.')[1];
+          let items = matchingContacts(pipeline[0].$match).sort((a, b) => a.email.localeCompare(b.email));
+          items = items.map(contact => {
+            const records = [...deliveries.values()].filter(item => item.email === contact.email);
+            return { ...contact, deliveryHistory: {
+              attemptCount: records.length,
+              acceptedCount: records.filter(item => item.status === 'sent').length,
+              unconfirmedCount: records.filter(item => ['uncertain', 'sending'].includes(item.status)).length,
+              lastAttemptAt: records.reduce((date, item) => !date || item.updatedAt > date ? item.updatedAt : date, null),
+            } };
+          }).filter(item => typeof condition === 'number'
+            ? item.deliveryHistory[key] === condition : item.deliveryHistory[key] >= condition.$gte);
+          return { toArray: async () => items.slice(0, pipeline[5].$limit) };
         },
         async bulkWrite(operations) {
           let upsertedCount = 0;
@@ -369,6 +392,55 @@ test('contact review distinguishes SMTP acceptance from unconfirmed attempts', a
   assert.equal(response.body.contacts[0].deliveryHistory.unconfirmedCount, 1);
 });
 
+test('history filters combine with search, category and selected contacts', async () => {
+  const app = setup(async () => ({ accepted: [], rejected: [] }));
+  for (const [email, category] of [['b@example.com', 'Airbuds'], ['c@example.com', 'Airbuds'],
+    ['d@example.com', 'Glass']]) {
+    app.contacts.set(email, { _id: email, email, companyName: 'Acme', categories: [category] });
+  }
+  app.deliveries.set('one', { email: 'a@example.com', status: 'sent', updatedAt: new Date(1) });
+  app.deliveries.set('two', { email: 'a@example.com', status: 'uncertain', updatedAt: new Date(2) });
+  app.deliveries.set('three', { email: 'b@example.com', status: 'sending', updatedAt: new Date(3) });
+  app.deliveries.set('four', { email: 'd@example.com', status: 'sent', updatedAt: new Date(4) });
+  app.deliveries.set('five', { email: 'd@example.com', status: 'sent', updatedAt: new Date(5) });
+  async function get(query) {
+    const request = app.request({});
+    request.url = `https://www.example.com/api/dashboard/email?action=contacts&${query}`;
+    return app.route.GET(request);
+  }
+  const emails = response => Array.from(response.body.contacts, item => item.email);
+  assert.deepEqual(emails(await get('history=no-attempts&search=Acme&category=Airbuds')), ['c@example.com']);
+  assert.deepEqual(emails(await get('history=once&category=Airbuds')), ['a@example.com']);
+  assert.deepEqual(emails(await get('history=multiple')), ['d@example.com']);
+  assert.deepEqual(emails(await get('history=unconfirmed')), ['a@example.com', 'b@example.com']);
+  const selected = await app.route.POST(app.request({ action: 'selectedContacts',
+    emails: ['a@example.com', 'c@example.com', 'd@example.com'], history: 'no-attempts' }));
+  assert.deepEqual(emails(selected), ['c@example.com']);
+  assert.equal((await get('history=invalid')).status, 400);
+  assert.equal((await app.route.POST(app.request({ action: 'selectedContacts',
+    emails: [], history: { bad: true } }))).status, 400);
+});
+
+test('history filter applies before the 1000-contact display limit', async () => {
+  const app = setup(async () => ({ accepted: [], rejected: [] }));
+  for (let index = 0; index < 1001; index++) {
+    const email = `b${String(index).padStart(4, '0')}@example.com`;
+    app.contacts.set(email, { _id: email, email, companyName: '', categories: [] });
+    app.deliveries.set(email, { email, status: 'sent', updatedAt: new Date(1) });
+  }
+  const email = 'z@example.com';
+  app.contacts.set(email, { _id: email, email, companyName: '', categories: [] });
+  const request = app.request({});
+  request.url = 'https://www.example.com/api/dashboard/email?action=contacts&history=no-attempts';
+  const result = await app.route.GET(request);
+  assert.deepEqual(Array.from(result.body.contacts, item => item.email), ['a@example.com', email]);
+  assert.equal(result.body.hasMore, false);
+  request.url = 'https://www.example.com/api/dashboard/email?action=contacts&history=once';
+  const once = await app.route.GET(request);
+  assert.equal(once.body.contacts.length, 1000);
+  assert.equal(once.body.hasMore, true);
+});
+
 test('contact history returns personalized campaign snapshots and flags missing data', async () => {
   const app = setup(async () => ({ accepted: [], rejected: [] }));
   const secondId = new ObjectId();
@@ -454,6 +526,58 @@ test('contact history button loads and displays recorded message details', async
   tree = render();
   assert.ok(findElement(tree, item => item.type === 'pre' && item.props.children === 'Message to Acme'));
   assert.ok(findElement(tree, item => item.type === 'strong' && item.props.children === 'First'));
+});
+
+test('history filter searches all contacts and replaces the old selection with visible results', async () => {
+  const state = [];
+  state[1] = [{ email: 'old@example.com', categories: [], deliveryHistory: { acceptedCount: 1 } }];
+  state[5] = new Set(['old@example.com']);
+  state[6] = true;
+  const refs = [];
+  const effects = [];
+  let stateIndex = 0;
+  let refIndex = 0;
+  let requestedUrl;
+  const React = {
+    useState(initial) {
+      const index = stateIndex++;
+      if (!(index in state)) state[index] = typeof initial === 'function' ? initial() : initial;
+      return [state[index], value => { state[index] = typeof value === 'function' ? value(state[index]) : value; }];
+    },
+    useRef(initial) {
+      const index = refIndex++;
+      if (!(index in refs)) refs[index] = { current: initial };
+      return refs[index];
+    },
+    useEffect: fn => effects.push(fn), useMemo: fn => fn(), useCallback: fn => fn,
+  };
+  const jsx = (type, props) => ({ type, props });
+  const component = load('app/admin/EmailManagement.js', {
+    react: React, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: Symbol('Fragment') },
+  }, {
+    fetch: async url => {
+      requestedUrl = url;
+      return { ok: true, json: async () => ({ contacts: [{
+        email: 'new@example.com', categories: [], deliveryHistory: { acceptedCount: 0, unconfirmedCount: 0 },
+      }], hasMore: false }) };
+    },
+    setTimeout: fn => { fn(); return 1; }, clearTimeout() {},
+  }).default;
+  function render() { stateIndex = 0; refIndex = 0; effects.length = 0; return component(); }
+  let tree = render();
+  const label = findElement(tree, item => item.type === 'label' &&
+    Array.isArray(item.props.children) && item.props.children[0] === 'Filter email history');
+  findElement(label, item => item.type === 'select').props.onChange({ target: { value: 'no-attempts' } });
+  assert.equal(state[1].length, 0);
+  assert.equal(state[6], false);
+  tree = render();
+  effects[2]();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(requestedUrl.includes('history=no-attempts'));
+  tree = render();
+  findElement(tree, item => item.type === 'button' && item.props.children === 'Select only visible').props.onClick();
+  assert.deepEqual(Array.from(state[5]), ['new@example.com']);
+  assert.equal(state[7], 'selected');
 });
 
 test('server spaces different campaigns by ten seconds without claiming blocked deliveries', async () => {
