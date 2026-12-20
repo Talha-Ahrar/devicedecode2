@@ -63,6 +63,7 @@ export default function EmailManagement() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
+  const [contactHistory, setContactHistory] = useState(null);
   const pause = useRef(false);
   const contactsRequest = useRef(0);
 
@@ -348,12 +349,34 @@ export default function EmailManagement() {
               <td>{item.deliveryHistory.acceptedCount} SMTP accepted{item.deliveryHistory.unconfirmedCount
                 ? `, ${item.deliveryHistory.unconfirmedCount} unconfirmed` : ''}
                 {item.deliveryHistory.lastAttemptAt ? `; last attempt ${new Date(item.deliveryHistory.lastAttemptAt).toLocaleString()}` : ''}</td>
-              <td><button type="button" className={buttonClass} disabled={busy || sending} onClick={() => setEditingContact({
-                email: item.email, companyName: item.companyName || '', website: item.website || '',
-                category: (item.categories || []).join(', '),
-              })}>Edit</button></td></tr>)}</tbody></table>
+              <td className="space-x-2">
+                <button type="button" className={buttonClass} disabled={busy || sending} onClick={() => setEditingContact({
+                  email: item.email, companyName: item.companyName || '', website: item.website || '',
+                  category: (item.categories || []).join(', '),
+                })}>Edit</button>
+                <button type="button" className={buttonClass} disabled={busy || sending} onClick={() => run(async () => {
+                  setContactHistory(null);
+                  const result = await api(`contactHistory&email=${encodeURIComponent(item.email)}`);
+                  setContactHistory({ email: item.email, ...result });
+                })}>View history</button>
+              </td></tr>)}</tbody></table>
         </div>
         <p className="mt-2 text-sm text-slate-600">SMTP accepted does not confirm inbox delivery. Check bounce messages for delivery failures.</p>
+        {contactHistory && <div className="mt-4 space-y-3 rounded border border-slate-200 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-semibold">History: {contactHistory.email}</h3>
+            <button type="button" className={buttonClass} onClick={() => setContactHistory(null)}>Close</button>
+          </div>
+          <p className="text-sm text-slate-600">Messages show the saved campaign snapshot. SMTP accepted is not proof of inbox delivery; check bounce emails.</p>
+          {!contactHistory.history.length && <p className="text-sm">No recorded attempts.</p>}
+          {contactHistory.hasMore && <p className="text-sm">Showing the latest 100 recorded attempts.</p>}
+          {contactHistory.history.map(item => <article key={item.id} className="rounded border border-slate-200 p-3 text-sm">
+            <p><strong>{item.campaignName}</strong> — {item.status === 'sent' ? 'SMTP accepted' : `${item.status} (not confirmed)`}</p>
+            <p>{item.updatedAt ? new Date(item.updatedAt).toLocaleString() : 'Time unavailable'}</p>
+            <p className="mt-2"><strong>Subject:</strong> {item.subject ?? 'Snapshot unavailable'}</p>
+            <pre className="mt-2 whitespace-pre-wrap break-words font-sans">{item.body ?? 'Message snapshot unavailable'}</pre>
+          </article>)}
+        </div>}
       </section>
 
       <section className={cardClass}>

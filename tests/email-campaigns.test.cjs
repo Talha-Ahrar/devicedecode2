@@ -78,6 +78,10 @@ function setup(sendMail) {
       if (name === 'xadmins') return { findOne: async () => ({ role: 'admin' }) };
       if (name === 'email_campaigns') return {
         findOne: async query => campaigns.get(query._id.toString()) || null,
+        find(query) {
+          const ids = query._id.$in.map(item => item.toString());
+          return { toArray: async () => [...campaigns.values()].filter(item => ids.includes(item._id.toString())) };
+        },
         async insertOne(doc) {
           const insertedId = new ObjectId();
           campaigns.set(insertedId.toString(), { ...doc, _id: insertedId });
@@ -143,7 +147,14 @@ function setup(sendMail) {
         async createIndex() {},
         async findOne(query) { return deliveries.get(query._id) || null; },
         find(filter) {
-          return { toArray: async () => [...deliveries.values()].filter(item => item.campaignId === filter.campaignId) };
+          let items = [...deliveries.values()].filter(item =>
+            (!filter.campaignId || item.campaignId === filter.campaignId) &&
+            (!filter.email || item.email === filter.email));
+          return {
+            sort() { items.sort((a, b) => b.updatedAt - a.updatedAt); return this; },
+            limit(count) { items = items.slice(0, count); return this; },
+            toArray: async () => items,
+          };
         },
         aggregate(pipeline) {
           const emails = pipeline[0].$match.email.$in;
@@ -356,6 +367,93 @@ test('contact review distinguishes SMTP acceptance from unconfirmed attempts', a
   assert.equal(response.body.contacts.length, 1);
   assert.equal(response.body.contacts[0].deliveryHistory.acceptedCount, 1);
   assert.equal(response.body.contacts[0].deliveryHistory.unconfirmedCount, 1);
+});
+
+test('contact history returns personalized campaign snapshots and flags missing data', async () => {
+  const app = setup(async () => ({ accepted: [], rejected: [] }));
+  const secondId = new ObjectId();
+  app.campaigns.set(secondId.toString(), {
+    _id: secondId, name: 'Follow-up', subject: 'Hi {{companyName}}',
+    body: 'Visit {{website}}', recipients: [
+      { email: 'a@example.com', companyName: 'Earlier name', website: 'https://old.example/' },
+    ],
+  });
+  app.deliveries.set('first', { _id: 'first', campaignId: app.campaignId,
+    email: 'a@example.com', status: 'sent', updatedAt: new Date(1) });
+  app.deliveries.set('second', { _id: 'second', campaignId: secondId.toString(),
+    email: 'a@example.com', status: 'uncertain', updatedAt: new Date(2) });
+  app.deliveries.set('missing', { _id: 'missing', campaignId: new ObjectId().toString(),
+    email: 'a@example.com', status: 'sending', updatedAt: new Date(3) });
+  const request = app.request({});
+  request.url = 'https://www.example.com/api/dashboard/email?action=contactHistory&email=A%40example.com';
+  const result = await app.route.GET(request);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.history.length, 3);
+  assert.equal(result.body.history[0].campaignName, 'Campaign unavailable');
+  assert.equal(result.body.history[0].subject, null);
+  assert.equal(result.body.history[1].status, 'uncertain');
+  assert.equal(result.body.history[1].subject, 'Hi Earlier name');
+  assert.equal(result.body.history[1].body, 'Visit https://old.example/');
+  assert.equal(result.body.history[2].status, 'sent');
+  assert.equal(result.body.history[2].subject, 'Hello Acme');
+});
+
+test('contact history validates addresses and limits results to the latest 100 attempts', async () => {
+  const app = setup(async () => ({ accepted: [], rejected: [] }));
+  for (let index = 0; index < 101; index++) {
+    app.deliveries.set(String(index), { _id: String(index), campaignId: app.campaignId,
+      email: 'a@example.com', status: 'sent', updatedAt: new Date(index) });
+  }
+  const request = app.request({});
+  request.url = 'https://www.example.com/api/dashboard/email?action=contactHistory&email=a%40example.com';
+  const result = await app.route.GET(request);
+  assert.equal(result.body.history.length, 100);
+  assert.equal(result.body.hasMore, true);
+  assert.equal(result.body.history[0].id, '100');
+  assert.equal(result.body.history[99].id, '1');
+  request.url = 'https://www.example.com/api/dashboard/email?action=contactHistory';
+  assert.equal((await app.route.GET(request)).status, 400);
+});
+
+test('contact history button loads and displays recorded message details', async () => {
+  const state = [];
+  state[1] = [{ email: 'a@example.com', companyName: 'Acme', categories: [],
+    deliveryHistory: { acceptedCount: 1, unconfirmedCount: 0, lastAttemptAt: null } }];
+  const refs = [];
+  let stateIndex = 0;
+  let refIndex = 0;
+  let requestedUrl;
+  const React = {
+    useState(initial) {
+      const index = stateIndex++;
+      if (!(index in state)) state[index] = typeof initial === 'function' ? initial() : initial;
+      return [state[index], value => { state[index] = typeof value === 'function' ? value(state[index]) : value; }];
+    },
+    useRef(initial) {
+      const index = refIndex++;
+      if (!(index in refs)) refs[index] = { current: initial };
+      return refs[index];
+    },
+    useEffect() {}, useMemo: fn => fn(), useCallback: fn => fn,
+  };
+  const jsx = (type, props) => ({ type, props });
+  const component = load('app/admin/EmailManagement.js', {
+    react: React, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: Symbol('Fragment') },
+  }, {
+    fetch: async url => {
+      requestedUrl = url;
+      return { ok: true, json: async () => ({ history: [{
+        id: 'one', campaignName: 'First', status: 'sent', subject: 'Hello Acme', body: 'Message to Acme',
+      }], hasMore: false }) };
+    },
+  }).default;
+  function render() { stateIndex = 0; refIndex = 0; return component(); }
+  let tree = render();
+  await findElement(tree, item => item.type === 'button' && item.props.children === 'View history').props.onClick();
+  assert.equal(requestedUrl, '/api/dashboard/email?action=contactHistory&email=a%40example.com');
+  tree = render();
+  assert.ok(findElement(tree, item => item.type === 'pre' && item.props.children === 'Message to Acme'));
+  assert.ok(findElement(tree, item => item.type === 'strong' && item.props.children === 'First'));
 });
 
 test('server spaces different campaigns by ten seconds without claiming blocked deliveries', async () => {

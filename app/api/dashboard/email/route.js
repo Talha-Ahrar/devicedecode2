@@ -152,6 +152,36 @@ export async function GET(request) {
       return NextResponse.json(await listContacts(db, filter),
         { headers: { 'Cache-Control': 'no-store' } });
     }
+    if (action === 'contactHistory') {
+      const email = inputError(() => normalizeEmail(searchParams.get('email')));
+      const deliveries = db.collection('email_deliveries');
+      await deliveries.createIndex({ email: 1 });
+      const records = await deliveries.find({ email }).sort({ updatedAt: -1 }).limit(101).toArray();
+      const visible = records.slice(0, 100);
+      const ids = [...new Set(visible.map(item => item.campaignId)
+        .filter(value => typeof value === 'string' && ObjectId.isValid(value)))].map(value => new ObjectId(value));
+      const campaigns = ids.length ? await db.collection('email_campaigns').find(
+        { _id: { $in: ids } }, { projection: { name: 1, subject: 1, body: 1, recipients: 1 } }
+      ).toArray() : [];
+      const byId = new Map(campaigns.map(campaign => [campaign._id.toString(), campaign]));
+      return NextResponse.json({
+        history: visible.map(record => {
+          const campaign = byId.get(record.campaignId);
+          const recipient = campaign?.recipients?.find(item => item.email === email);
+          return {
+            id: record._id,
+            campaignName: campaign?.name || 'Campaign unavailable',
+            status: record.status,
+            updatedAt: record.updatedAt,
+            subject: recipient && typeof campaign.subject === 'string'
+              ? personalize(campaign.subject, recipient) : null,
+            body: recipient && typeof campaign.body === 'string'
+              ? personalize(campaign.body, recipient) : null,
+          };
+        }),
+        hasMore: records.length > 100,
+      }, { headers: { 'Cache-Control': 'no-store' } });
+    }
     if (action === 'campaign') {
       const campaign = await getCampaign(db, searchParams.get('id'));
       const deliveryCollection = db.collection('email_deliveries');

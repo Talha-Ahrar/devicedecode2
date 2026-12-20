@@ -75,6 +75,10 @@ addresses without changing them and selects only newly added contacts. The
 selected-only filter displays that selection; turn it off to browse all contacts
 and optionally select previously accepted addresses. The contact list shows
 SMTP acceptance and unconfirmed counts across campaigns, not inbox delivery.
+Use View history on a contact to inspect the latest 100 recorded attempts,
+including the personalized subject and message saved with each campaign. A
+missing snapshot is reported as unavailable; records removed by an explicit
+uncertain-delivery retry cannot be reconstructed.
 Contacts can also be added manually or edited. Editing replaces company,
 website, and categories for future campaigns; add a new contact to correct an
 email address. Existing campaign snapshots and delivery history stay unchanged.
